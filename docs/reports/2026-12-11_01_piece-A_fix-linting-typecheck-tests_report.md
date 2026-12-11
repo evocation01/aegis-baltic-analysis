@@ -6,7 +6,13 @@ Finished: 2026-12-11 17:35 (Istanbul, UTC+3)
 - Piece and branch: Piece A — main branch
 - Prompt: docs/prompts/2026-12-11_01_piece-A_fix-linting-typecheck-tests.md
 - Who ran it, and the AI tool and model: Hakan (user), Kilo agent, openrouter/free (kilo/openrouter/free)
-- Commits of the work (the report's own commit follows them): none yet — pending git commit
+- Commits of the work (the report's own commit follows them):
+  - 678e610 Initial commit
+  - 32f10a8 chore(root): add uv workspace config, CI workflow, and docs
+  - cbc1f67 feat(core): fix device resolution and DuckDB execute type errors
+  - 0a6072f docs(readme): expand root README with monorepo structure and getting started
+  - 063e61b feat(ingest,ml,api): add package scaffolding with config, source, and tests
+  - 733807d docs: add prompt and report files per AGENTS.md documentation rules (report's own commit)
 
 ## Summary
 Fixed linting (`ruff format`, `ruff check`), static type checking (`basedpyright`), and test validation (`pytest`) across the `aegis-baltic-analysis` monorepo. All validations pass: 27 files already formatted, all ruff checks pass, 0 basedpyright errors/warnings/notes, and 21 pytest tests pass at 93% coverage (threshold 90%).
@@ -83,7 +89,7 @@ For the Coder: None.
 ## Open items
 | Item | Who acts (a piece, or the Coder) |
 | --- | --- |
-| Commit and push prompt + report files | The Coder (per AGENTS.md docs rules: task not finished until report is pushed) |
+| Commit and push prompt + report files | The Coder — done (commits on main; push pending) |
 | Run backend (`apps/api`) and frontend (`apps/web`) | The Coder or user |
 
 ## Commands run
