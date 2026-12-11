@@ -1,0 +1,21 @@
+[project]
+name = "core"
+version = "0.1.0"
+description = "Core utilities: device selection, finite-loss assertions, DuckDB bounded-memory connections"
+requires-python = ">=3.12"
+dependencies = [
+  "duckdb>=1.2.0,<2.0.0",
+  "torch>=2.15.0,<3.0.0",
+]
+
+[tool.uv]
+dev-dependencies = [
+  "pytest==8.4.0",
+  "pytest-cov==5.0.0",
+  "basedpyright==1.27.0",
+  "ruff==0.13.0",
+]
+
+# PyTorch on macOS resolves the standard PyPI MPS wheel.
+# On Linux CUDA, add torch from https://download.pytorch.org/whl/cu124
+# via environment markers or `uv add torch --index https://download.pytorch.org/whl/cu124`.
