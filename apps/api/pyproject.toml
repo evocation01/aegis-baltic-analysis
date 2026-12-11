@@ -1,0 +1,23 @@
+[project]
+name = "api"
+version = "0.1.0"
+description = "FastAPI application with offline OpenAPI spec generation"
+requires-python = ">=3.12"
+dependencies = [
+  "core",
+  "fastapi>=0.115.0,<0.116.0",
+  "uvicorn>=0.34.0,<0.35.0",
+  "pydantic>=2.10.0,<3.0.0",
+  "pydantic-settings>=2.7.0,<3.0.0",
+]
+
+[tool.uv]
+dev-dependencies = [
+  "pytest==8.4.0",
+  "pytest-cov==5.0.0",
+  "basedpyright==1.27.0",
+  "ruff==0.13.0",
+  "httpx==0.28.0",
+]
+
+# Run `poe export-openapi` to write openapi.json without booting a server
