@@ -1,0 +1,104 @@
+name: CI
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+    branches: [main, dev]
+
+env:
+  UV_VERSION: "0.13.13"
+  PYTHON_VERSION: "3.12"
+  PNPM_VERSION: "9.15.0"
+
+jobs:
+  uv-lock-check:
+    name: Verify uv.lock immutability
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv
+        run: curl -LsSf https://astral.sh/uv/install.sh | sh
+      - name: Restore uv cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/uv
+          key: uv-${{ runner.os }}-${{ hashFiles('uv.lock') }}
+      - name: Verify lockfile
+        run: uv lock --check
+
+  python-checks:
+    name: Python checks (ruff, basedpyright, pytest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv
+        run: curl -LsSf https://astral.sh/uv/install.sh | sh
+      - name: Restore uv cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/uv
+          key: uv-${{ runner.os }}-${{ hashFiles('uv.lock') }}
+      - name: Install dependencies
+        run: uv sync --all-extras
+      - name: Run ruff format check
+        run: uv run ruff format --check
+      - name: Run ruff lint
+        run: uv run ruff check
+      - name: Run basedpyright
+        run: uv run basedpyright
+      - name: Run pytest with coverage
+        run: uv run pytest --cov=packages --cov-report=term-missing --cov-fail-under=90 -Werror
+
+  openapi-client:
+    name: OpenAPI client drift check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv
+        run: curl -LsSf https://astral.sh/uv/install.sh | sh
+      - name: Restore uv cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/uv
+          key: uv-${{ runner.os }}-${{ hashFiles('uv.lock') }}
+      - name: Install dependencies
+        run: uv sync --all-extras
+      - name: Export OpenAPI spec
+        run: uv run --project apps/api python -m api.openapi
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "pnpm"
+          cache-dependency-path: apps/web/pnpm-lock.yaml
+      - name: Install web dependencies
+        run: pnpm install --frozen-lockfile
+        working-directory: apps/web
+      - name: Generate OpenAPI client
+        run: pnpm generate:client
+        working-directory: apps/web
+      - name: Check for client drift
+        run: |
+          if ! git diff --quiet apps/web/lib/api-client; then
+            echo "::error::OpenAPI client drift detected - run 'pnpm generate:client' in apps/web"
+            exit 1
+          fi
+
+  tsc-check:
+    name: TypeScript type check (tsc --noEmit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "pnpm"
+          cache-dependency-path: apps/web/pnpm-lock.yaml
+      - name: Install web dependencies
+        run: pnpm install --frozen-lockfile
+        working-directory: apps/web
+      - name: Run tsc --noEmit
+        run: pnpm tsc --noEmit
+        working-directory: apps/web

@@ -1,0 +1,103 @@
+[project]
+name = "aegis-baltic-analysis"
+version = "0.1.0"
+description = "Data science and intelligence application monorepo for Apple Silicon and Linux CUDA"
+requires-python = ">=3.12"
+readme = "README.md"
+license = { text = "MIT" }
+authors = [{ name = "Aegis Baltic Analysis" }]
+
+[tool.uv.workspace]
+members = [
+  "packages/core",
+  "packages/ingest",
+  "packages/ml",
+  "apps/api",
+]
+
+[tool.uv.sources]
+core = { workspace = true }
+
+[tool.basedpyright]
+typeCheckingMode = "strict"
+pythonPlatform = "All"
+pythonVersion = "3.12"
+venvPath = ".venv"
+venv = ".venv"
+reportMissingTypeStubs = false
+reportMissingTypeArgument = true
+reportMissingParameterType = true
+reportUnknownParameterType = true
+reportUnknownVariableType = true
+reportUnknownMemberType = false
+reportUnknownLambdaType = true
+exclude = ["packages/*/tests/**", "apps/api/tests/**"]
+
+[tool.ruff]
+line-length = 100
+src = ["packages", "apps"]
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["ALL"]
+ignore = [
+  # Intentional relaxations for a template scaffold
+  "PLR2004",  # Magic value used in comparison
+  "PLR0913",  # Too many arguments to function call
+  "PLR0911",  # Too many return statements in function
+  "PLR0912",  # Too many branches in function
+  "RUF100",   # Unused NOQA directive
+  "S101",     # assert used (we provide a finite-loss assertion utility)
+  "B008",     # Function calls in default argument values
+  "B018",     # Found useless expression
+  "B905",     # `zip()` without explicit `strict=` parameter
+  "CPY001",   # Copyright notice required at top of file
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests do not require docstrings or access to internals for mocking
+"packages/*/tests/*" = [
+  "D103",
+  "SLF001",
+  "PLC0415",
+]
+"apps/api/tests/*" = [
+  "D103",
+  "SLF001",
+  "PLC0415",
+]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"pickle" = { msg = "Do not use pickle; use safetensors instead" }
+"joblib" = { msg = "Do not use joblib; use safetensors instead" }
+"yaml.load" = { msg = "Use yaml.safe_load instead" }
+
+[tool.ruff.format]
+docstring-code-format = true
+preview = true
+
+[tool.pytest.ini_options]
+testpaths = ["packages/*/tests"]
+minversion = "8.0"
+addopts = [
+  "--strict-markers",
+  "--strict-config",
+  "--cov=packages",
+  "--cov-report=term-missing",
+  "--cov-fail-under=90",
+  "-Werror",
+]
+markers = [
+  "unit: Unit tests",
+  "integration: Integration tests",
+]
+
+filterwarnings = [
+  "error",
+]
+
+[tool.poethepoet.tasks]
+format = { help = "Format all Python code with ruff", cmd = "uv run ruff format", shell = true }
+check = { help = "Run format check, lint, and type checks", cmd = "uv run ruff format --check && uv run ruff check && uv run basedpyright", shell = true }
+test = { help = "Run the full test suite with coverage", cmd = "uv run pytest", shell = true }
+export-openapi = { help = "Export OpenAPI spec from the FastAPI app", cmd = "uv run --project apps/api python -m api.openapi", shell = true }

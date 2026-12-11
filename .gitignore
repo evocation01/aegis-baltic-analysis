@@ -1,0 +1,117 @@
+# =========================
+# 1. OS & Editor System Files
+# =========================
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# =========================
+# 2. Environment & Secrets
+# =========================
+.env
+.env*.local
+.env.*
+*.pem
+*.key
+
+# =========================
+# 3. Logs & Debugging
+# =========================
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+lightning_logs/
+backend/logs/
+.kilo/ 
+
+# =========================
+# 4. Node.js / Frontend (Next.js)
+# =========================
+# Dependencies (matches root and frontend/node_modules)
+node_modules/
+
+# Next.js build outputs
+.next/
+out/
+build/
+
+# Vercel
+.vercel
+
+# Playwright
+frontend/playwright-report/
+frontend/test-results/
+
+# TypeScript
+*.tsbuildinfo
+next-env.d.ts
+
+# Yarn (Berry/PnP)
+.pnp
+.pnp.*
+.yarn/*
+!.yarn/patches
+!.yarn/plugins
+!.yarn/releases
+!.yarn/versions
+
+# Coverage testing
+coverage/
+htmlcov/
+
+# =========================
+# 5. Python / Machine Learning
+# =========================
+# Virtual Environments
+.venv/
+venv/
+env/
+ENV/
+
+# Python Compilation
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+*.pyc
+*.pyo
+*.pyd
+*.egg-info/
+dist/
+
+# Jupyter Notebooks
+.ipynb_checkpoints/
+*/.ipynb_checkpoints/
+
+# =========================
+# 6. Data Science Specifics
+# =========================
+# Large Data Files (Add your specific data folder paths here)
+backend/data/
+
+# Model Weights & Binaries (Prevent 2GB+ commits)
+*.h5
+*.pkl
+*.pickle
+*.pt
+*.pth
+*.onnx
+*.tf
+*.tflite
+
+# =========================
+# 7. Project Specific Misc
+# =========================
+# Generated files
+*.pdf
+*.docx
+
+# Specific folders mentioned in your snippets
+capstone/.coverage
+.coverage
+backend/.coverage
+.env*
