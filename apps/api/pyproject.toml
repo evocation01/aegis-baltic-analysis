@@ -11,13 +11,12 @@ dependencies = [
   "pydantic-settings>=2.7.0,<3.0.0",
 ]
 
-[tool.uv]
-dev-dependencies = [
-  "pytest==8.4.0",
-  "pytest-cov==5.0.0",
-  "basedpyright==1.27.0",
-  "ruff==0.13.0",
-  "httpx==0.28.0",
-]
+[build-system]
+requires = ["setuptools>=80"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["api*"]
 
 # Run `poe export-openapi` to write openapi.json without booting a server

@@ -7,11 +7,3 @@ dependencies = [
   "core",
   "torch>=2.15.0,<3.0.0",
 ]
-
-[tool.uv]
-dev-dependencies = [
-  "pytest==8.4.0",
-  "pytest-cov==5.0.0",
-  "basedpyright==1.27.0",
-  "ruff==0.13.0",
-]
