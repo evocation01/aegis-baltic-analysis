@@ -18,12 +18,21 @@ members = [
 [tool.uv.sources]
 core = { workspace = true }
 
+[dependency-groups]
+dev = [
+  "poethepoet>=0.30.0",
+  "ruff==0.13.0",
+  "basedpyright==1.27.0",
+  "pytest==8.4.0",
+  "pytest-cov==5.0.0",
+  "httpx==0.28.0",
+  "numpy==2.5.5",
+]
+
 [tool.basedpyright]
 typeCheckingMode = "strict"
 pythonPlatform = "All"
 pythonVersion = "3.12"
-venvPath = ".venv"
-venv = ".venv"
 reportMissingTypeStubs = false
 reportMissingTypeArgument = true
 reportMissingParameterType = true
@@ -31,7 +40,7 @@ reportUnknownParameterType = true
 reportUnknownVariableType = true
 reportUnknownMemberType = false
 reportUnknownLambdaType = true
-exclude = ["packages/*/tests/**", "apps/api/tests/**"]
+exclude = [".venv/**", "packages/*/tests/**", "apps/api/tests/**", "apps/web/**", "**/node_modules/**"]
 
 [tool.ruff]
 line-length = 100
@@ -96,8 +105,8 @@ filterwarnings = [
   "error",
 ]
 
-[tool.poethepoet.tasks]
-format = { help = "Format all Python code with ruff", cmd = "uv run ruff format", shell = true }
-check = { help = "Run format check, lint, and type checks", cmd = "uv run ruff format --check && uv run ruff check && uv run basedpyright", shell = true }
-test = { help = "Run the full test suite with coverage", cmd = "uv run pytest", shell = true }
-export-openapi = { help = "Export OpenAPI spec from the FastAPI app", cmd = "uv run --project apps/api python -m api.openapi", shell = true }
+[tool.poe.tasks]
+format = "uv run ruff format"
+test = "uv run pytest"
+export-openapi = "uv run --project apps/api python -m api.openapi"
+check = { shell = "uv run ruff format --check && uv run ruff check && uv run basedpyright" }

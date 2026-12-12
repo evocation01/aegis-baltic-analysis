@@ -109,6 +109,7 @@ backend/data/
 # Generated files
 *.pdf
 *.docx
+openapi.json
 
 # Specific folders mentioned in your snippets
 capstone/.coverage
