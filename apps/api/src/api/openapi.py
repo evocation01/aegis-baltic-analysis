@@ -10,10 +10,6 @@ import argparse
 import logging
 import sys
 
-from api.main import openapi
-
-logger = logging.getLogger(__name__)
-
 
 def main(argv: list[str] | None = None) -> int:
     """Generate openapi.json offline.
@@ -29,6 +25,10 @@ def main(argv: list[str] | None = None) -> int:
         Exit code (0 for success, 1 for failure).
 
     """
+    from api.main import openapi
+
+    logger = logging.getLogger(__name__)
+
     parser = argparse.ArgumentParser(
         description="Export OpenAPI spec for the FastAPI app without booting a server.",
     )
