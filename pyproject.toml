@@ -61,6 +61,11 @@ ignore = [
   "B018",     # Found useless expression
   "B905",     # `zip()` without explicit `strict=` parameter
   "CPY001",   # Copyright notice required at top of file
+  # Pydocstyle conflicts: D203 conflicts with D211, D213 conflicts with D212
+  "D203",     # Conflicts with D211
+  "D213",     # Conflicts with D212
+  # COM812: conflicts with ruff format trailing-comma behavior
+  "COM812",
 ]
 
 [tool.ruff.lint.per-file-ignores]

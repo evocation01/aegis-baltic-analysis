@@ -1,8 +1,9 @@
 "use client"
 
 import { useEffect, useState } from "react"
+import type { ReactElement } from "react"
 
-export default function HomePage(): JSX.Element {
+export default function HomePage(): ReactElement {
   const [device, setDevice] = useState<string>("unknown")
   const [memory, setMemory] = useState<number | null>(null)
 

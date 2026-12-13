@@ -1,8 +1,10 @@
 "use client"
 
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 
-import duckdb, type { IDBDatabase } from "duckdb-wasm"
+// Import duckdb-wasm types separately since @duckdb/duckdb-wasm doesn't bundle TS declarations
+// @ts-ignore - duckdb-wasm global types are incomplete
+import duckdb from "duckdb-wasm"
 
 const WORKER_URL = new URL("duckdb-wasm/dist/duckdb-browser-mvp.worker.js", import.meta.url).href
 const WASM_URL = new URL("duckdb-wasm/dist/duckdb-browser-mvp.wasm", import.meta.url).href
@@ -41,7 +43,12 @@ function validateMemoryLimit(value: string): string {
 export class DuckDBWorker {
   private readonly options: Required<DuckDBWorkerOptions>
   private worker: Worker | null = null
-  private db: IDBDatabase | null = null
+  private db: {
+    exec(sql: string): Promise<void>
+    query<T>(sql: string, params?: any[]): Promise<T[]>
+    open(): Promise<void>
+    close(): Promise<void>
+  } | null = null
   private initialized = false
   private initPromise: Promise<void> | null = null
 
@@ -59,7 +66,7 @@ export class DuckDBWorker {
     }
     try {
       const hasIndexedDB = typeof indexedDB !== "undefined"
-      const hasWasm = typeof WebAssembly !== "undefined" && WebAssembly.validate
+      const hasWasm = typeof WebAssembly !== "undefined" && typeof WebAssembly.validate === "function"
       return hasIndexedDB && hasWasm
     } catch {
       return false
@@ -79,14 +86,12 @@ export class DuckDBWorker {
         )
       }
 
-      // @ts-expect-error - duckdb-wasm global types are incomplete
       const bundle = await duckdb.getWasmBundle(WORKER_URL, WASM_URL)
       await duckdb.manualInstall(bundle)
 
       const worker = new Worker(WORKER_URL, { type: "module" })
       this.worker = worker
 
-      // @ts-expect-error - duckdb-wasm async API
       this.db = await duckdb.createAsyncWorkerDB(worker)
       await this.db.open()
 
@@ -107,7 +112,6 @@ export class DuckDBWorker {
   async query<T extends Record<string, unknown>>(sql: string, params?: unknown[]): Promise<T[]> {
     await this.initialize()
     if (!this.db) throw new Error("DuckDB database not initialized")
-    // @ts-expect-error - duckdb-wasm async API
     const result = await this.db.query<T>(sql, params ?? [])
     return result
   }
