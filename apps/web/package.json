@@ -11,23 +11,23 @@
     "generate:client": "openapi-ts -i ../api/openapi.json -o lib/api-client"
   },
   "dependencies": {
-    "@tailwindcss/postcss": "^4.0.0",
-    "class-variance-authority": "^0.7.0",
+    "@duckdb/duckdb-wasm": "1.33.1-dev57.0",
+    "@tailwindcss/postcss": "^4.3.5",
+    "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
-    "@duckdb/duckdb-wasm": "^1.4.8",
-    "lucide-react": "^0.468.0",
-    "next": "^15.1.0",
-    "react": "^19.0.0",
-    "react-dom": "^19.0.0",
-    "tailwindcss": "^4.0.0",
-    "tailwind-merge": "^2.6.0"
+    "lucide-react": "^1.91.0",
+    "next": "^16.5.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tailwind-merge": "^3.7.3",
+    "tailwindcss": "^4.3.5"
   },
   "devDependencies": {
-    "@hey-api/openapi-ts": "^0.41.0",
-    "@types/node": "^22.10.0",
-    "@types/react": "^19.0.0",
-    "@types/react-dom": "^19.0.0",
-    "typescript": "^5.7.0"
+    "@hey-api/openapi-ts": "^0.99.0",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "typescript": "^7.0.2"
   },
   "packageManager": "pnpm@9.15.0"
 }

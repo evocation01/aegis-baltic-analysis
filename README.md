@@ -34,11 +34,11 @@ environments.
 # Sync dependencies for the uv workspace (all packages, including workspace members)
 uv sync --all-packages
 
-# Run tasks via poethepoet
-poe format    # ruff format
-poe check     # ruff format --check, ruff check, basedpyright
-poe test      # pytest with 90% coverage threshold, warnings as errors
-poe export-openapi  # export openapi.json from the FastAPI app
+# Run tasks via poethepoet (use `uv run poe <task>` because poe may not be on PATH)
+uv run poe format    # ruff format
+uv run poe check     # ruff format --check, ruff check, basedpyright
+uv run poe test      # pytest with 90% coverage threshold, warnings as errors
+uv run poe export-openapi  # export openapi.json from the FastAPI app
 
 # Web frontend
 cd apps/web
