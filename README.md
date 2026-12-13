@@ -31,8 +31,8 @@ environments.
 ## Getting started
 
 ```bash
-# Sync dependencies for the uv workspace
-uv sync
+# Sync dependencies for the uv workspace (all packages, including workspace members)
+uv sync --all-packages
 
 # Run tasks via poethepoet
 poe format    # ruff format
