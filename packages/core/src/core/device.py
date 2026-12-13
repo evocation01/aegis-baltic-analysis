@@ -183,7 +183,7 @@ def resolve_device(device: str | torch.device | DeviceSpec | None = None) -> Dev
     if isinstance(device, torch.device):
         return DeviceSpec(device)
 
-    if isinstance(device, str):  # type: ignore[reportUnnecessaryIsInstance]
+    if isinstance(device, str):  # pyright: ignore[reportUnnecessaryIsInstance]
         lower = device.lower()
         if lower in ("cuda", "cuda:0"):
             if not _has_cuda():
@@ -200,5 +200,6 @@ def resolve_device(device: str | torch.device | DeviceSpec | None = None) -> Dev
         msg = f"Unknown device string: {device!r}"
         raise ValueError(msg)
 
-    msg = f"Unsupported device type: {type(device)!r}"
+    # This is technically unreachable due to type narrowing, but kept for safety
+    msg = f"Unsupported device type: {type(device)!r}"  # pyright: ignore[reportUnreachable]
     raise TypeError(msg)
