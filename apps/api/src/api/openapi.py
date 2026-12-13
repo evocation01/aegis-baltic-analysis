@@ -25,7 +25,10 @@ def main(argv: list[str] | None = None) -> int:
         Exit code (0 for success, 1 for failure).
 
     """
-    from api.main import openapi
+    # Import inside function to avoid RuntimeWarning about module caching
+    # when running `python -m api.openapi`. The circular import was already
+    # resolved in api/__init__.py.
+    from api.main import openapi  # noqa: PLC0415
 
     logger = logging.getLogger(__name__)
 
