@@ -2,12 +2,26 @@
 
 import { useEffect, useRef, useState } from "react"
 
-// Import duckdb-wasm types separately since @duckdb/duckdb-wasm doesn't bundle TS declarations
-// @ts-ignore - duckdb-wasm global types are incomplete
-import duckdb from "duckdb-wasm"
+import * as duckdbModule from "@duckdb/duckdb-wasm"
 
-const WORKER_URL = new URL("duckdb-wasm/dist/duckdb-browser-mvp.worker.js", import.meta.url).href
-const WASM_URL = new URL("duckdb-wasm/dist/duckdb-browser-mvp.wasm", import.meta.url).href
+interface DuckDBDatabase {
+  exec(sql: string): Promise<void>
+  query<T>(sql: string, params?: unknown[]): Promise<T[]>
+  open(): Promise<void>
+  close(): Promise<void>
+}
+
+interface DuckDBWasmApi {
+  getWasmBundle(workerUrl: string, wasmUrl: string): Promise<unknown>
+  manualInstall(bundle: unknown): Promise<void>
+  createAsyncWorkerDB(worker: Worker): Promise<DuckDBDatabase>
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const duckdb = duckdbModule as unknown as DuckDBWasmApi
+
+const WORKER_URL = new URL("@duckdb/duckdb-wasm/dist/duckdb-browser-mvp.worker.js", import.meta.url).href
+const WASM_URL = new URL("@duckdb/duckdb-wasm/dist/duckdb-mvp.wasm", import.meta.url).href
 
 interface DuckDBWorkerOptions {
   memoryLimit?: string
@@ -150,6 +164,8 @@ export function useDuckDB(options?: DuckDBWorkerOptions) {
   const dbRef = useRef<DuckDBWorker | null>(null)
 
   useEffect(() => {
+    let cancelled = false
+
     const init = async () => {
       setLoading(true)
       try {
@@ -159,22 +175,29 @@ export function useDuckDB(options?: DuckDBWorkerOptions) {
         }
         const instance = new DuckDBWorker(options)
         await instance.initialize()
-        dbRef.current = instance
-        setDb(instance)
+        if (!cancelled) {
+          dbRef.current = instance
+          setDb(instance)
+        }
       } catch (err) {
-        setError(err instanceof Error ? err : new Error(String(err)))
+        if (!cancelled) {
+          setError(err instanceof Error ? err : new Error(String(err)))
+        }
       } finally {
-        setLoading(false)
-      }
-
-      return () => {
-        void dbRef.current?.close()
-        dbRef.current = null
-        setDb(null)
+        if (!cancelled) {
+          setLoading(false)
+        }
       }
     }
 
     void init()
+
+    return () => {
+      cancelled = true
+      void dbRef.current?.close()
+      dbRef.current = null
+      setDb(null)
+    }
   }, [options])
 
   return { db, error, loading, isSupported: DuckDBWorker.isSupported }

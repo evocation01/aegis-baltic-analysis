@@ -102,3 +102,28 @@ jobs:
       - name: Run tsc --noEmit
         run: pnpm tsc --noEmit
         working-directory: apps/web
+
+  web-tests:
+    name: Web tests (vitest with 100% coverage, playwright e2e)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "pnpm"
+          cache-dependency-path: apps/web/pnpm-lock.yaml
+      - name: Install web dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Install Playwright browsers
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Run vitest with coverage (100% required)
+        run: pnpm test:coverage
+      - name: Run playwright e2e tests
+        run: pnpm test:e2e
