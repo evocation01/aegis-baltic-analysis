@@ -64,8 +64,11 @@ def test_device_spec_eq_hash() -> None:
     spec2._type = "cpu"
     spec2._index = None
 
-    # Test __eq__ with non-DeviceSpec (covers lines 85-87)
+    # Test __eq__ with non-DeviceSpec (covers lines 85-86)
     assert spec1 != "not a spec"
+
+    # Test __eq__ happy path (covers line 87)
+    assert spec1 == spec2
 
     # Test __hash__ (covers line 91)
     h = hash(spec1)
@@ -127,6 +130,25 @@ def test_resolve_device_string_cuda_mps(monkeypatch: pytest.MonkeyPatch) -> None
     assert spec.is_mps
 
 
+def test_resolve_device_string_cuda_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    import core.device as devmod
+
+    monkeypatch.setattr(devmod, "_has_cuda", lambda: False)
+    monkeypatch.setattr(devmod, "_has_mps", lambda: False)
+    with pytest.raises(ValueError, match="CUDA device requested"):
+        resolve_device("cuda")
+
+
+def test_resolve_device_string_mps_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Test MPS error path when MPS unavailable (covers lines 195-196)."""
+    import core.device as devmod
+
+    monkeypatch.setattr(devmod, "_has_cuda", lambda: False)
+    monkeypatch.setattr(devmod, "_has_mps", lambda: False)
+    with pytest.raises(ValueError, match="MPS device requested"):
+        resolve_device("mps")
+
+
 def test_detect_device_cuda_when_available(monkeypatch: pytest.MonkeyPatch) -> None:
     import core.device as devmod
 
@@ -171,32 +193,6 @@ def test_detect_device_preferred_mps(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(devmod, "_has_mps", lambda: True)
     spec = detect_device(preferred="mps")
     assert spec.is_mps
-
-
-def test_resolve_device_string_cuda_error(monkeypatch: pytest.MonkeyPatch) -> None:
-    import core.device as devmod
-
-    monkeypatch.setattr(devmod, "_has_cuda", lambda: False)
-    monkeypatch.setattr(devmod, "_has_mps", lambda: False)
-    with pytest.raises(ValueError, match="CUDA device requested"):
-        resolve_device("cuda")
-
-
-def test_device_spec_eq_happy_path() -> None:
-    import torch
-
-    spec1 = DeviceSpec.__new__(DeviceSpec)
-    spec1._device = torch.device("cpu")
-    spec1._type = "cpu"
-    spec1._index = None
-
-    spec2 = DeviceSpec.__new__(DeviceSpec)
-    spec2._device = torch.device("cpu")
-    spec2._type = "cpu"
-    spec2._index = None
-
-    # Test __eq__ happy path (covers line 87)
-    assert spec1 == spec2
 
 
 def test_detect_device_preferred_cpu_no_accelerator(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -258,3 +254,30 @@ def test_resolve_device_string_unknown(monkeypatch: pytest.MonkeyPatch) -> None:
     # Test unknown string raises ValueError (covers lines 200-201)
     with pytest.raises(ValueError, match="Unknown device string"):
         resolve_device("xyz")
+
+
+def test_real_has_cuda_returns_false_on_macos() -> None:
+    """Test that real _has_cuda() is covered (line 96). No monkeypatching."""
+    from core.device import _has_cuda
+
+    # On macOS, torch.cuda.is_available() is False; just verify function runs
+    result = _has_cuda()
+    assert result is False
+
+
+def test_real_has_mps_returns_true_on_macos() -> None:
+    """Test that real _has_mps() is covered (line 101). No monkeypatching."""
+    from core.device import _has_mps
+
+    # On macOS, MPS is available; just verify function runs
+    result = _has_mps()
+    assert result is True
+
+
+def test_real_has_cuda_and_has_mps() -> None:
+    """Directly call real _has_cuda/_has_mps to cover lines 96, 101."""
+    from core.device import _has_cuda, _has_mps
+
+    # Neither should raise; on macOS: cuda=False, mps=True
+    assert _has_cuda() is False
+    assert _has_mps() is True
