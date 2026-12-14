@@ -1,7 +1,7 @@
 """FastAPI application for Aegis Baltic Analysis.
 
-Provides health and root endpoints for the data science and intelligence
-application backend.
+Provides root, health, and vessel endpoints for the data science and
+intelligence application backend.
 """
 
 import json
@@ -9,11 +9,17 @@ from pathlib import Path
 
 from fastapi import FastAPI
 
+from api.routers.health import router as health_router
+from api.routers.vessels import router as vessels_router
+
 app = FastAPI(
     title="Aegis Baltic Analysis API",
     description="Data science and intelligence application backend",
     version="0.1.0",
 )
+
+app.include_router(health_router)
+app.include_router(vessels_router)
 
 
 @app.get("/")
@@ -27,19 +33,6 @@ async def root() -> dict[str, str]:
 
     """
     return {"message": "Aegis Baltic Analysis API is running"}
-
-
-@app.get("/health")
-async def health() -> dict[str, str]:
-    """Return the health status of the API.
-
-    Returns
-    -------
-    dict[str, str]
-        A status indicator.
-
-    """
-    return {"status": "ok"}
 
 
 def openapi(path: str = "openapi.json") -> None:

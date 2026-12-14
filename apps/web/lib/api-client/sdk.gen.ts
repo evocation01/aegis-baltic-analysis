@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { HealthHealthGetData, HealthHealthGetResponses, RootGetData, RootGetResponses } from './types.gen';
+import type { HealthHealthGetData, HealthHealthGetResponses, ListVesselsVesselsGetData, ListVesselsVesselsGetResponses, RootGetData, RootGetResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -19,18 +19,6 @@ export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends 
 };
 
 /**
- * Root
- *
- * Return a welcome message.
- *
- * Returns
- * -------
- * dict[str, str]
- * A message indicating the API is running.
- */
-export const rootGet = <ThrowOnError extends boolean = false>(options?: Options<RootGetData, ThrowOnError>): RequestResult<RootGetResponses, unknown, ThrowOnError> => (options?.client ?? client).get<RootGetResponses, unknown, ThrowOnError>({ url: '/', ...options });
-
-/**
  * Health
  *
  * Return the health status of the API.
@@ -41,3 +29,30 @@ export const rootGet = <ThrowOnError extends boolean = false>(options?: Options<
  * A status indicator.
  */
 export const healthHealthGet = <ThrowOnError extends boolean = false>(options?: Options<HealthHealthGetData, ThrowOnError>): RequestResult<HealthHealthGetResponses, unknown, ThrowOnError> => (options?.client ?? client).get<HealthHealthGetResponses, unknown, ThrowOnError>({ url: '/health', ...options });
+
+/**
+ * List Vessels
+ *
+ * Return the synthetic vessel records.
+ *
+ * The records are made-up data used only for local development and
+ * schema validation; no real vessel data is included.
+ *
+ * Returns
+ * -------
+ * list[dict[str, object]]
+ * A list of synthetic vessel records.
+ */
+export const listVesselsVesselsGet = <ThrowOnError extends boolean = false>(options?: Options<ListVesselsVesselsGetData, ThrowOnError>): RequestResult<ListVesselsVesselsGetResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListVesselsVesselsGetResponses, unknown, ThrowOnError>({ url: '/vessels', ...options });
+
+/**
+ * Root
+ *
+ * Return a welcome message.
+ *
+ * Returns
+ * -------
+ * dict[str, str]
+ * A message indicating the API is running.
+ */
+export const rootGet = <ThrowOnError extends boolean = false>(options?: Options<RootGetData, ThrowOnError>): RequestResult<RootGetResponses, unknown, ThrowOnError> => (options?.client ?? client).get<RootGetResponses, unknown, ThrowOnError>({ url: '/', ...options });

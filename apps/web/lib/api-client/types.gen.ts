@@ -4,26 +4,6 @@ export type ClientOptions = {
     baseUrl: `${string}://${string}` | (string & {});
 };
 
-export type RootGetData = {
-    body?: never;
-    path?: never;
-    query?: never;
-    url: '/';
-};
-
-export type RootGetResponses = {
-    /**
-     * Response Root  Get
-     *
-     * Successful Response
-     */
-    200: {
-        [key: string]: string;
-    };
-};
-
-export type RootGetResponse = RootGetResponses[keyof RootGetResponses];
-
 export type HealthHealthGetData = {
     body?: never;
     path?: never;
@@ -43,3 +23,43 @@ export type HealthHealthGetResponses = {
 };
 
 export type HealthHealthGetResponse = HealthHealthGetResponses[keyof HealthHealthGetResponses];
+
+export type ListVesselsVesselsGetData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/vessels';
+};
+
+export type ListVesselsVesselsGetResponses = {
+    /**
+     * Response List Vessels Vessels Get
+     *
+     * Successful Response
+     */
+    200: Array<{
+        [key: string]: unknown;
+    }>;
+};
+
+export type ListVesselsVesselsGetResponse = ListVesselsVesselsGetResponses[keyof ListVesselsVesselsGetResponses];
+
+export type RootGetData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/';
+};
+
+export type RootGetResponses = {
+    /**
+     * Response Root  Get
+     *
+     * Successful Response
+     */
+    200: {
+        [key: string]: string;
+    };
+};
+
+export type RootGetResponse = RootGetResponses[keyof RootGetResponses];
