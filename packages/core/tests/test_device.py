@@ -265,6 +265,10 @@ def test_real_has_cuda_returns_false_on_macos() -> None:
     assert result is False
 
 
+@pytest.mark.skipif(
+    not (hasattr(__import__("sys"), "platform") and __import__("sys").platform == "darwin"),
+    reason="MPS only available on macOS",
+)
 def test_real_has_mps_returns_true_on_macos() -> None:
     """Test that real _has_mps() is covered (line 101). No monkeypatching."""
     from core.device import _has_mps
@@ -274,6 +278,10 @@ def test_real_has_mps_returns_true_on_macos() -> None:
     assert result is True
 
 
+@pytest.mark.skipif(
+    not (hasattr(__import__("sys"), "platform") and __import__("sys").platform == "darwin"),
+    reason="MPS only available on macOS",
+)
 def test_real_has_cuda_and_has_mps() -> None:
     """Directly call real _has_cuda/_has_mps to cover lines 96, 101."""
     from core.device import _has_cuda, _has_mps

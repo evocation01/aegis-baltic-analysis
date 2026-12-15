@@ -7,6 +7,7 @@ export default defineConfig({
     environment: "jsdom",
     include: ["**/*.test.ts", "**/*.test.tsx"],
     setupFiles: ["./vitest.setup.ts"],
+    pool: "threads",
     coverage: {
       provider: "istanbul",
       reporter: ["text", "html", "json"],
