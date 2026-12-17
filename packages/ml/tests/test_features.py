@@ -63,6 +63,23 @@ def test_feature_loader_scan_parquet() -> None:
     assert result._lf is not None
 
 
+def test_feature_loader_scan_parquet_glob() -> None:
+    """Test FeatureLoader scan_parquet with glob parameter."""
+    import polars as pl
+
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        import duckdb
+
+        conn = duckdb.connect()
+        conn.execute("CREATE TABLE test AS SELECT 1 AS id, 'a' AS name")
+        conn.execute(f"COPY test TO '{tmp_dir}/test.parquet' (FORMAT PARQUET)")
+        conn.close()
+
+        loader = FeatureLoader()
+        result = loader.scan_parquet(f"{tmp_dir}/*.parquet", glob=True)
+        assert result._lf is not None
+
+
 def test_feature_loader_scan_csv() -> None:
     """Test FeatureLoader scan_csv."""
     import tempfile
