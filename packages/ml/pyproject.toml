@@ -8,3 +8,11 @@ dependencies = [
   "torch>=2.15.0,<3.0.0",
   "polars>=1.0.0,<3.0.0",
 ]
+
+[build-system]
+requires = ["setuptools>=70.0"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["ml*"]

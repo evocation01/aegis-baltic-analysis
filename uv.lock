@@ -450,7 +450,7 @@ wheels = [
 [[package]]
 name = "ingest"
 version = "0.1.0"
-source = { virtual = "packages/ingest" }
+source = { editable = "packages/ingest" }
 dependencies = [
     { name = "core" },
     { name = "duckdb" },
@@ -601,7 +601,7 @@ wheels = [
 [[package]]
 name = "ml"
 version = "0.1.0"
-source = { virtual = "packages/ml" }
+source = { editable = "packages/ml" }
 dependencies = [
     { name = "core" },
     { name = "polars" },
