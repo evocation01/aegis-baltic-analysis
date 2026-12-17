@@ -1,0 +1,5 @@
+Implement Phase 6 of Aegis-Baltic in packages/ml/src/ml/benchmark.py, packages/ml/src/ml/adversarial.py, and docs/EVALUATION.md.
+
+1. In benchmark.py, implement a reproducible 3-tier evaluation harness comparing: (1) Kinematic + H3 coverage rules, (2) Isolation Forest + LightGBM on track features, and (3) TrAISformer + Geospatial NFA. Compute 1h/4h/10h trajectory prediction MAE (nautical miles), PR-AUC and calibration metrics on synthetic 3-hour blackout and cable-loitering injections, and cross-validation overlap against the Greenpeace Skagen shadow-fleet CSVs. Output a structured JSON report and Markdown summary table.
+2. In adversarial.py, implement a bounded AIS telemetry perturbation stress test injecting subtle progressive coordinate/speed drift and reporting PR-AUC degradation across all 3 tiers.
+3. Add a poe benchmark task in pyproject.toml and generate a template docs/EVALUATION.md detailing methodology, M4 16 GB DuckDB/MPS memory benchmarks, ablation tables, and explicit failure-mode analysis (fishing-fleet false alarms, SAR sea-clutter limits).

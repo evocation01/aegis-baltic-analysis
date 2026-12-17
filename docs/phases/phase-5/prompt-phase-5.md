@@ -1,0 +1,7 @@
+Implement Phase 5 of Aegis-Baltic across apps/api, packages/ml/src/ml/exporter.py, and apps/web (Next.js App Router, TypeScript strict, Tailwind v4, Vitest, Playwright).
+
+1. In apps/api/src/api/routers/, implement typed FastAPI routers for /vessels, /tracks/{mmsi}, /alerts, /cables, /sar/{event_id}, and /ownership/{imo} backed by DuckDB queries over our processed Parquet/JSON artifacts. Export openapi.json offline and regenerate apps/web/lib/api-client/ with @hey-api/openapi-ts.
+2. In packages/ml/src/ml/exporter.py, build an exporter producing a < 50 MB curated static bundle in apps/web/public/data/ (Parquet tracks/alerts/cables, ownership JSON, and georeferenced SAR PNG cutouts).
+3. In apps/web/lib/data-source.ts, implement a unified typed data provider that defaults to querying public/data/*.parquet via our DuckDB-WASM Web Worker and switches to the generated FastAPI client when NEXT_PUBLIC_API_URL is defined.
+4. In apps/web/components/maritime-map/, build an interleaved MapLibre GL JS + deck.gl WebGL component (TripsLayer, PathLayer, BitmapLayer, ScatterplotLayer) wrapped in next/dynamic(..., { ssr: false }), paired with a time scrubber, risk-tier filter, clickable Vessel Intelligence Drawer (NFA timeline, SAR chip preview, 2-hop ownership tree), and required CC BY 4.0 attribution footers for Fintraffic Digitraffic and EMODnet/Cogea Srl.
+5. Add Vitest unit tests for the dual-mode data provider and a Playwright E2E test verifying the dashboard renders and opens a vessel dossier.

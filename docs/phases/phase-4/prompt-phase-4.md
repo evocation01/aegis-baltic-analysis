@@ -1,0 +1,7 @@
+Implement Phase 4 of Aegis-Baltic across packages/ingest and packages/ml following our strict uv workspace standards.
+
+1. In packages/ml/src/ml/behaviors.py, implement vectorized Polars/Shapely detectors for: (a) cable-corridor anchor-drag (inside 2-nm EMODnet buffer, SOG 0.5–4.0 kn, circular |COG - Heading| > 15 deg or sudden deceleration), (b) open-water STS rendezvous (pairs < 500 m apart, SOG < 3 kn, > 2 hours), and (c) suspicious AIS blackouts (> 2 hours in high-coverage H3 cells).
+2. In packages/ingest/src/ingest/cdse_sar.py, implement an async OAuth2 Copernicus CDSE Sentinel-1 IW GRD cutout fetcher backed by a persistent DuckDB sar_quota_ledger table that strictly enforces CDSE_MONTHLY_PU_LIMIT and raises QuotaBudgetExceededError before making any request that would exceed the cap.
+3. In packages/ml/src/ml/sar_cfar.py, implement a 2D adaptive sea-clutter CFAR detector on NumPy/rasterio VV/VH backscatter arrays with land masking, connected-component target centroiding, linear AIS propagation to the SAR acquisition timestamp, and scipy.optimize.linear_sum_assignment matching to identify unmatched DarkVesselCandidate targets.
+4. In packages/ml/src/ml/risk_fusion.py, build the composite 0–100 risk scorer combining NFA, behavioral flags, SAR dark-vessel hits, and OpenSanctions/GLEIF exposure with structured RiskEvidenceItem provenance.
+5. Add unit tests in packages/ml/tests/test_sar_risk.py verifying quota enforcement, synthetic speckled SAR CFAR detection + Hungarian matching, and composite risk provenance.
