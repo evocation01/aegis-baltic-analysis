@@ -209,7 +209,7 @@ class FeatureLoader:
         if self._lf is None:
             msg = "No lazy frame loaded. Call scan_parquet or scan_csv first."
             raise LazyScanError(msg)
-        return self._lf.collect(streaming=True)
+        return self._lf.collect(engine="streaming")
 
     def fetch(self, n: int = 10) -> pl.DataFrame:
         """Fetch the first n rows for inspection.
@@ -228,7 +228,7 @@ class FeatureLoader:
         if self._lf is None:
             msg = "No lazy frame loaded. Call scan_parquet or scan_csv first."
             raise LazyScanError(msg)
-        return self._lf.fetch(n)
+        return self._lf.collect().head(n)
 
     def get_schema(self) -> dict[str, pl.DataType]:
         """Get the schema of the lazy frame without materializing.

@@ -104,7 +104,7 @@ class StreamingPipeline:
 
         """
         path_str = str(path)
-        args = [f"header={header}", f"delim={delimiter}", f"null_padding={null_padding}"]
+        args = [f"header={header}", f"delim='{delimiter}'", f"null_padding={null_padding}"]
         if schema:
             columns = ", ".join(f"{col} {dtype}" for col, dtype in schema.items())
             args.append(f"columns={columns}")

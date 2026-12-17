@@ -133,6 +133,7 @@ minversion = "8.0"
 addopts = [
   "--strict-markers",
   "--strict-config",
+  "--import-mode=importlib",
   "--cov=packages",
   "--cov-report=term-missing",
   "--cov-fail-under=90",
