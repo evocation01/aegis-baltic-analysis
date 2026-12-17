@@ -58,3 +58,21 @@ pnpm dev
 
 See [AGENTS.md](AGENTS.md) for the full engineering standards and
 [docs/README.md](docs/README.md) for the repository documentation layout.
+
+## Non-Commercial Research Data Notice
+
+This monorepo template is for non-commercial research and development use
+only. Any use of source code, datasets, or other data assets contained in or
+referenced by this repository is subject to the following constraints:
+
+- OpenSanctions data rules: this repository does not include OpenSanctions
+  data or derived content; any OpenSanctions-derived datasets or models must
+  comply with OpenSanctions licensing, attribution, and redistribution
+  requirements.
+- Danish PSI Act constraints: data originating from Danish public sector
+  sources must respect the Danish Public Sector Information rules, including
+  any applicable access restrictions, provenance, and reuse limitations.
+
+This notice is unambiguous and replaces any implied commercial use
+permission. For commercial deployment, the rights and obligations under
+this notice must be explicitly agreed in writing by the rights holder.

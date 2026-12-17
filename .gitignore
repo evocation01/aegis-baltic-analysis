@@ -116,3 +116,10 @@ capstone/.coverage
 .coverage
 backend/.coverage
 .env*
+
+# Data
+data/raw/
+data/processed/
+data/sar/
+*.parquet
+*.duckdb
