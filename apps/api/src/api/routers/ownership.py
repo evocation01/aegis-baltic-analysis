@@ -1,5 +1,6 @@
 """Ownership/LEI router with synthetic corporate structure data."""
-from fastapi import APIRouter
+
+from fastapi import APIRouter, HTTPException
 
 router = APIRouter()
 

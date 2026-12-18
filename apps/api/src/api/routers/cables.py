@@ -1,4 +1,5 @@
 """Cables router with synthetic EMODnet infrastructure data."""
+
 from fastapi import APIRouter
 
 router = APIRouter()
@@ -11,9 +12,7 @@ SYN_CABLES = [
         "geometry": {"type": "LineString", "coordinates": [[10.0, 54.0], [12.0, 55.0]]},
         "buffer": {
             "type": "Polygon",
-            "coordinates": [
-                [[10.0, 54.0], [12.0, 55.0], [12.5, 55.2], [10.5, 54.2], [10.0, 54.0]]
-            ],
+            "coordinates": [[[10.0, 54.0], [12.0, 55.0], [12.5, 55.2], [10.5, 54.2], [10.0, 54.0]]],
         },
     },
     {
@@ -23,9 +22,7 @@ SYN_CABLES = [
         "geometry": {"type": "LineString", "coordinates": [[19.0, 60.0], [21.0, 61.0]]},
         "buffer": {
             "type": "Polygon",
-            "coordinates": [
-                [[19.0, 60.0], [21.0, 61.0], [21.5, 61.2], [19.5, 60.2], [19.0, 60.0]]
-            ],
+            "coordinates": [[[19.0, 60.0], [21.0, 61.0], [21.5, 61.2], [19.5, 60.2], [19.0, 60.0]]],
         },
     },
 ]

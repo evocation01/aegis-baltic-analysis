@@ -1,4 +1,5 @@
 """Alert router with synthetic data for development and schema validation."""
+
 from fastapi import APIRouter
 
 router = APIRouter()
