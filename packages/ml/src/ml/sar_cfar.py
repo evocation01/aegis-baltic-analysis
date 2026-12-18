@@ -12,7 +12,7 @@ from datetime import datetime
 from typing import Any
 
 import numpy as np
-from scipy.ndimage import uniform_filter
+from scipy.ndimage import maximum_filter, percentile_filter, uniform_filter
 from scipy.optimize import linear_sum_assignment
 
 __all__ = [
@@ -94,10 +94,7 @@ def _estimate_noise_floor(
     w_r, w_c = window_size
 
     if rank is not None and 0 < rank < 1:
-        from scipy.ndimage import percentile_filter
-
-        local_median = percentile_filter(image, percentile=rank * 100, size=window_size)
-        return local_median
+        return percentile_filter(image, percentile=rank * 100, size=window_size)
 
     total_kernel = np.ones((2 * w_r + 1, 2 * w_c + 1))
     guard_kernel = np.zeros((2 * w_r + 1, 2 * w_c + 1))
@@ -117,8 +114,7 @@ def _estimate_noise_floor(
         * (2 * g_r + 1)
         * (2 * g_c + 1)
     )
-    noise_estimate = (local_sum - guard_sum) / valid_count
-    return noise_estimate
+    return (local_sum - guard_sum) / valid_count
 
 
 def _compute_threshold_factor(pfa: float, n_cells: int) -> float:
@@ -128,8 +124,6 @@ def _compute_threshold_factor(pfa: float, n_cells: int) -> float:
 
 def _find_local_maxima(mask: np.ndarray, min_distance: int) -> list[tuple[int, int]]:
     """Find local maxima in a boolean mask with minimum distance constraint."""
-    from scipy.ndimage import maximum_filter
-
     local_max = maximum_filter(
         mask.astype(float), size=2 * min_distance + 1, mode="constant"
     ) == mask.astype(float)
@@ -152,19 +146,21 @@ class SARCFARDetector:
     ) -> list[CFARDetection]:
         """Run CA-CFAR detection on a dB-scaled SAR image."""
         if image_db.ndim != 2:
-            raise ValueError("image_db must be 2D array")
+            msg = "image_db must be 2D array"
+            raise ValueError(msg)
 
         g_r, g_c = self._config.guard_size
         w_r, w_c = self._config.window_size
         n_ref = (2 * w_r + 1) * (2 * w_c + 1) - (2 * g_r + 1) * (2 * g_c + 1)
         if n_ref <= 0:
-            raise ValueError("Window size must be larger than guard size")
+            msg = "Window size must be larger than guard size"
+            raise ValueError(msg)
 
-        T = _compute_threshold_factor(self._config.pfa, n_ref)
+        t_factor = _compute_threshold_factor(self._config.pfa, n_ref)
         noise_floor = _estimate_noise_floor(
             image_db, self._config.guard_size, self._config.window_size, self._config.rank
         )
-        threshold = noise_floor + 10 * np.log10(T)
+        threshold = noise_floor + 10 * np.log10(t_factor)
 
         detections_mask = image_db > threshold
         peaks = _find_local_maxima(detections_mask, self._config.min_distance_pixels)
@@ -266,11 +262,8 @@ def associate_detections_to_tracks(
             trk_ts = trk.get("timestamp")
             if trk_ts is None:
                 continue
-            if isinstance(trk_ts, str):
-                trk_dt = datetime.fromisoformat(trk_ts.replace("Z", "+00:00"))
-            else:
-                trk_dt = trk_ts
-            det_dt = datetime.fromisoformat(det.timestamp.replace("Z", "+00:00"))
+            trk_dt = datetime.fromisoformat(trk_ts) if isinstance(trk_ts, str) else trk_ts
+            det_dt = datetime.fromisoformat(det.timestamp)
             dt_sec = abs((det_dt - trk_dt).total_seconds())
             if dt_sec > cfg.max_time_diff_seconds:
                 continue
@@ -333,7 +326,7 @@ def extrapolate_track_to_epoch(
     parsed: list[tuple[datetime, float, float]] = []
     for t in track:
         ts = t.get("timestamp")
-        dt = datetime.fromisoformat(str(ts).replace("Z", "+00:00")) if isinstance(ts, str) else ts
+        dt = datetime.fromisoformat(str(ts)) if isinstance(ts, str) else ts
         parsed.append((dt, float(t.get("lat", 0.0)), float(t.get("lon", 0.0))))
     parsed.sort(key=lambda x: x[0])
 
@@ -346,7 +339,7 @@ def extrapolate_track_to_epoch(
     v_lat = (last_lat - first_lat) / dts
     v_lon = (last_lon - first_lon) / dts
 
-    epoch_dt = datetime.fromisoformat(str(epoch).replace("Z", "+00:00"))
+    epoch_dt = datetime.fromisoformat(str(epoch))
     dt_sec = (epoch_dt - last_dt).total_seconds()
     lat = last_lat + v_lat * dt_sec
     lon = last_lon + v_lon * dt_sec

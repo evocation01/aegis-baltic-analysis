@@ -58,6 +58,7 @@ class RiskProvenance:
     evidence: list[RiskEvidenceItem] = field(default_factory=list)
 
     def component_breakdown(self) -> dict[str, float]:
+        """Return per-component score breakdown."""
         return {
             "behavior": self.behavior_score,
             "sar": self.sar_score,
@@ -92,7 +93,10 @@ def _score_behavior(flags: list[dict[str, Any]]) -> tuple[float, list[str]]:
 
 
 def _score_sar(detections: list[dict[str, Any]]) -> tuple[float, int]:
-    """Score SAR detections: each detection adds up to 7.5 pts, capped at the SAR weight (25)."""
+    """Score SAR detections.
+
+    Each detection adds up to 7.5 pts, capped at the SAR weight (25).
+    """
     max_score = 25.0
     per_det = 7.5
     n = len(detections)
@@ -101,7 +105,10 @@ def _score_sar(detections: list[dict[str, Any]]) -> tuple[float, int]:
 
 
 def _score_sanctions(matches: list[dict[str, Any]]) -> tuple[float, list[str]]:
-    """Score sanctions/LEI risk: each match adds up to 10 pts, capped at the sanctions weight (20)."""
+    """Score sanctions/LEI risk.
+
+    Each match adds up to 10 pts, capped at the sanctions weight (20).
+    """
     max_score = 20.0
     per_match = 10.0
     match_ids: list[str] = []
@@ -163,50 +170,50 @@ def compute_risk(
     evidence: list[RiskEvidenceItem] = []
     now = computed_at or datetime.now(UTC).isoformat()
 
-    for f in behavior_flags:
-        evidence.append(
-            RiskEvidenceItem(
-                source_system="ais_behavior",
-                evidence_type=f.get("flag_type", "unknown"),
-                reference_id=str(f.get("mmsi", mmsi)),
-                observed_at=f.get("timestamp") or now,
-                weight=f.get("weight", 0.0),
-                detail=f.get("detail", {}),
-            )
+    evidence.extend(
+        RiskEvidenceItem(
+            source_system="ais_behavior",
+            evidence_type=f.get("flag_type", "unknown"),
+            reference_id=str(f.get("mmsi", mmsi)),
+            observed_at=f.get("timestamp") or now,
+            weight=f.get("weight", 0.0),
+            detail=f.get("detail", {}),
         )
-    for d in sar_detections:
-        evidence.append(
-            RiskEvidenceItem(
-                source_system="sar_cfar",
-                evidence_type="sar_detection",
-                reference_id=str(d.get("snr_db", "unknown")),
-                observed_at=d.get("timestamp") or now,
-                weight=float(d.get("snr_db", 0.0)),
-                detail=d,
-            )
+        for f in behavior_flags
+    )
+    evidence.extend(
+        RiskEvidenceItem(
+            source_system="sar_cfar",
+            evidence_type="sar_detection",
+            reference_id=str(d.get("snr_db", "unknown")),
+            observed_at=d.get("timestamp") or now,
+            weight=float(d.get("snr_db", 0.0)),
+            detail=d,
         )
-    for m in sanctions_matches:
-        evidence.append(
-            RiskEvidenceItem(
-                source_system="sanctions",
-                evidence_type="sanction_match",
-                reference_id=str(m.get("entity_id") or m.get("name") or m),
-                observed_at=m.get("observed_at") or now,
-                weight=m.get("weight", 0.0),
-                detail=m,
-            )
+        for d in sar_detections
+    )
+    evidence.extend(
+        RiskEvidenceItem(
+            source_system="sanctions",
+            evidence_type="sanction_match",
+            reference_id=str(m.get("entity_id") or m.get("name") or m),
+            observed_at=m.get("observed_at") or now,
+            weight=m.get("weight", 0.0),
+            detail=m,
         )
-    for a in nfa_anomalies:
-        evidence.append(
-            RiskEvidenceItem(
-                source_system="nfa",
-                evidence_type="nfa_anomaly",
-                reference_id=str(a.get("cell_id") or a.get("segment_id") or a),
-                observed_at=a.get("observed_at") or now,
-                weight=float(a.get("weight", 0.0)),
-                detail=a,
-            )
+        for m in sanctions_matches
+    )
+    evidence.extend(
+        RiskEvidenceItem(
+            source_system="nfa",
+            evidence_type="nfa_anomaly",
+            reference_id=str(a.get("cell_id") or a.get("segment_id") or a),
+            observed_at=a.get("observed_at") or now,
+            weight=float(a.get("weight", 0.0)),
+            detail=a,
         )
+        for a in nfa_anomalies
+    )
 
     provenance = RiskProvenance(
         behavior_score=behavior_score,
@@ -243,9 +250,8 @@ def fuse_behavior_hits(
     hits: list[Any],
 ) -> list[dict[str, Any]]:
     """Convert BehaviorHit dataclass list into risk-fusion flag dicts."""
-    flags: list[dict[str, Any]] = []
-    for hit in hits:
-        flags.append({
+    return [
+        {
             "flag_type": getattr(
                 hit, "flag_type", hit.get("flag_type") if isinstance(hit, dict) else "unknown"
             ),
@@ -257,15 +263,16 @@ def fuse_behavior_hits(
                 hit, "end_index", hit.get("end_index") if isinstance(hit, dict) else None
             ),
             "detail": getattr(hit, "detail", hit.get("detail") if isinstance(hit, dict) else {}),
-        })
-    return flags
+        }
+        for hit in hits
+    ]
 
 
 __all__ = [
     "RiskAssessment",
     "RiskConfig",
-    "RiskProvenance",
     "RiskEvidenceItem",
+    "RiskProvenance",
     "compute_behavior_score",
     "compute_nfa_score",
     "compute_risk",
@@ -277,20 +284,25 @@ __all__ = [
 
 
 def compute_behavior_score(flags: list[dict[str, Any]]) -> tuple[float, list[str]]:
+    """Public wrapper for behavior scoring."""
     return _score_behavior(flags)
 
 
 def compute_sar_score(detections: list[dict[str, Any]]) -> tuple[float, int]:
+    """Public wrapper for SAR scoring."""
     return _score_sar(detections)
 
 
 def compute_sanctions_score(matches: list[dict[str, Any]]) -> tuple[float, list[str]]:
+    """Public wrapper for sanctions scoring."""
     return _score_sanctions(matches)
 
 
 def compute_nfa_score(anomalies: list[dict[str, Any]]) -> tuple[float, list[str]]:
+    """Public wrapper for NFA scoring."""
     return _score_nfa(anomalies)
 
 
 def level_for_score(score: float) -> str:
+    """Public wrapper for risk level mapping."""
     return _level_for_score(score)

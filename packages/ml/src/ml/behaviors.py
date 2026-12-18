@@ -78,10 +78,7 @@ class BehaviorHit:
 def _point_in_buffers(lon: float, lat: float, buffers: tuple[Any, ...]) -> bool:
     """Check whether a lon/lat point lies inside any buffer geometry."""
     point = Point(lon, lat)
-    for geom in buffers:
-        if geom.contains(point):
-            return True
-    return False
+    return any(geom.contains(point) for geom in buffers)
 
 
 def _is_angular_divergence(cog: float | None, heading: float | None, threshold_deg: float) -> bool:
