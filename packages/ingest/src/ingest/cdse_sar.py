@@ -18,6 +18,8 @@ from typing import Any
 import duckdb
 import httpx
 
+CDSE_MONTHLY_PU_LIMIT: int = 8_000
+
 __all__ = [
     "CDSEConfig",
     "CDSEError",
@@ -42,7 +44,7 @@ class QuotaConfig:
     """Quota limits for CDSE API usage."""
 
     daily_limit: int = 10_000
-    monthly_limit: int = 100_000
+    monthly_limit: int = CDSE_MONTHLY_PU_LIMIT
 
 
 @dataclass(frozen=True)
@@ -131,7 +133,7 @@ class QuotaLedger:
     def _init_db(self) -> None:
         self._conn = duckdb.connect(str(self._db_path))
         self._conn.execute("""
-            CREATE TABLE IF NOT EXISTS quota_ledger (
+            CREATE TABLE IF NOT EXISTS sar_quota_ledger (
                 date_key DATE NOT NULL,
                 month_key DATE NOT NULL,
                 calls INTEGER NOT NULL DEFAULT 0,
@@ -156,13 +158,13 @@ class QuotaLedger:
         conn = self._ensure_open()
         date_key, month_key = self._keys()
         row = conn.execute(
-            "SELECT calls FROM quota_ledger WHERE date_key = ? AND month_key = ?",
+            "SELECT calls FROM sar_quota_ledger WHERE date_key = ? AND month_key = ?",
             (date_key, month_key),
         ).fetchone()
         if row is not None and row[0] >= daily_limit:
             return False
         month_row = conn.execute(
-            "SELECT SUM(calls) FROM quota_ledger WHERE month_key = ?",
+            "SELECT SUM(calls) FROM sar_quota_ledger WHERE month_key = ?",
             (month_key,),
         ).fetchone()
         monthly_calls = month_row[0] if month_row and month_row[0] is not None else 0
@@ -174,11 +176,11 @@ class QuotaLedger:
         date_key, month_key = self._keys()
         conn.execute(
             """
-            INSERT INTO quota_ledger (date_key, month_key, calls, bytes_downloaded)
+            INSERT INTO sar_quota_ledger (date_key, month_key, calls, bytes_downloaded)
             VALUES (?, ?, 1, ?)
             ON CONFLICT (date_key, month_key) DO UPDATE SET
-                calls = quota_ledger.calls + 1,
-                bytes_downloaded = quota_ledger.bytes_downloaded + EXCLUDED.bytes_downloaded
+                calls = sar_quota_ledger.calls + 1,
+                bytes_downloaded = sar_quota_ledger.bytes_downloaded + EXCLUDED.bytes_downloaded
         """,
             (date_key, month_key, bytes_downloaded),
         )
@@ -188,11 +190,11 @@ class QuotaLedger:
         conn = self._ensure_open()
         date_key, month_key = self._keys()
         daily_row = conn.execute(
-            "SELECT calls, bytes_downloaded FROM quota_ledger WHERE date_key = ? AND month_key = ?",
+            "SELECT calls, bytes_downloaded FROM sar_quota_ledger WHERE date_key = ? AND month_key = ?",
             (date_key, month_key),
         ).fetchone()
         monthly_row = conn.execute(
-            "SELECT SUM(calls), SUM(bytes_downloaded) FROM quota_ledger WHERE month_key = ?",
+            "SELECT SUM(calls), SUM(bytes_downloaded) FROM sar_quota_ledger WHERE month_key = ?",
             (month_key,),
         ).fetchone()
         return {
@@ -284,8 +286,15 @@ class Sentinel1GRDFetcher:
         polarisation: str = "VV VH",
         product_type: str = "GRD",
         max_results: int = 100,
+        alerts: dict[str, Any] | None = None,
     ) -> list[ProductMetadata]:
-        """Search Sentinel-1 GRD products via the OData catalog API."""
+        """Search Sentinel-1 GRD products via the OData catalog API.
+
+        Optionally restrict the query to a set of alerts (e.g. cable-proximity
+        AIS blackouts, top-decile NFA anomalies, scheduled sweeps). When
+        alerts are provided, the OData filter is extended to intersect with
+        each alert's bounding box and temporal window.
+        """
         self._ensure_quota()
         token = await self._get_token()
         headers = {"Authorization": f"Bearer {token}"}
@@ -299,6 +308,31 @@ class Sentinel1GRDFetcher:
             f"ContentDate/Start ge {start_date.isoformat()}Z",
             f"ContentDate/Start le {end_date.isoformat()}Z",
         ]
+
+        if alerts:
+            for alert in alerts.get("items", []):
+                alert_type = alert.get("type", "")
+                if alert_type == "cable_proximity":
+                    # Extend filter with alert bbox intersection
+                    ab = alert.get("bbox", None)
+                    if ab:
+                        a_min_lon, a_min_lat, a_max_lon, a_max_lat = ab
+                        filter_parts.append(
+                            f"OData.CSC.Intersects(area=geography'SRID=4326;POLYGON(({a_min_lon} {a_min_lat},{a_max_lon} {a_min_lat},{a_max_lon} {a_max_lat},{a_min_lon} {a_max_lat}))')"
+                        )
+                elif alert_type == "nfa_anomaly":
+                    ast = alert.get("start_date", None)
+                    aet = alert.get("end_date", None)
+                    if ast and aet:
+                        filter_parts.append(f"ContentDate/Start ge {ast.isoformat()}Z")
+                        filter_parts.append(f"ContentDate/Start le {aet.isoformat()}Z")
+                elif alert_type == "scheduled_sweep":
+                    ast = alert.get("start_date", None)
+                    aet = alert.get("end_date", None)
+                    if ast and aet:
+                        filter_parts.append(f"ContentDate/Start ge {ast.isoformat()}Z")
+                        filter_parts.append(f"ContentDate/Start le {aet.isoformat()}Z")
+
         params = {
             "$filter": " and ".join(filter_parts),
             "$top": max_results,
