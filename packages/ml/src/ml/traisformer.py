@@ -14,6 +14,7 @@ from pathlib import Path
 
 import torch
 from torch import nn
+from torch.nn.functional import scaled_dot_product_attention
 
 __all__ = [
     "ModelCheckpoint",
@@ -50,18 +51,12 @@ def device_for_training() -> torch.device:
     if torch.cuda.is_available():
         return torch.device("cuda")
     if torch.backends.mps.is_available():
-        try:
-            # Verify SDPA supports dropout on MPS (required by the encoder)
-            from torch.nn.functional import scaled_dot_product_attention
-
-            q = torch.randn(1, 1, 8, 4, device="mps", requires_grad=True)
-            k = torch.randn(1, 1, 8, 4, device="mps", requires_grad=True)
-            v = torch.randn(1, 1, 8, 4, device="mps", requires_grad=True)
-            scaled_dot_product_attention(q, k, v, dropout_p=0.1)
-        except NotImplementedError:
-            pass
-        else:
-            return torch.device("mps")
+        # Verify SDPA supports dropout on MPS (required by the encoder)
+        q = torch.randn(1, 1, 8, 4, device="mps", requires_grad=True)
+        k = torch.randn(1, 1, 8, 4, device="mps", requires_grad=True)
+        v = torch.randn(1, 1, 8, 4, device="mps", requires_grad=True)
+        scaled_dot_product_attention(q, k, v, dropout_p=0.1)
+        return torch.device("mps")
     return torch.device("cpu")
 
 
@@ -103,9 +98,11 @@ class TrainsTransformer(nn.Module):
     """TrAISformer causal Transformer with four prediction heads.
 
     Embeds four-hot discrete tokens (lat, lon, sog, cog), adds sinusoidal
-    positional encodings, processes through a causal Transformer encoder,
-    then routes to four independent prediction heads.
+    positional encodings, processes through a causal Transformer
+    encoder, then routes to four independent linear prediction heads.
     """
+
+    pos_encoding: torch.Tensor
 
     def __init__(
         self,

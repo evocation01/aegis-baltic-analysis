@@ -11,13 +11,11 @@ from __future__ import annotations
 
 import json
 import math
-import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 import duckdb
-import pyproj
 
 if TYPE_CHECKING:
     import polars as pl
@@ -52,12 +50,10 @@ class ExportOptions:
 
 @dataclass
 class SarChipsOptions:
-    """Options for SAR chip export.
+    """Options for SAR chip export."""
 
-    Parameters
-    """
     chip_size: int = 256  # pixels (square chip)
-    dtypes: list[str] = None  # e.g. ["VV", "VH"]
+    dtypes: list[str] | None = None  # e.g. ["VV", "VH"]
     crs: str = "EPSG:4326"
 
 
@@ -84,7 +80,7 @@ class ParquetExporter:
 
     def export_dataframe(
         self,
-        df: "pl.DataFrame",
+        df: pl.DataFrame,
         path: str | Path,
         *,
         partition_by: list[str] | None = None,
@@ -98,7 +94,9 @@ class ParquetExporter:
         path:
             Output Parquet file path.
         partition_by:
-            Optional column names to partition by.
+            Optional column names to partition by. Polars write_parquet
+            does not support Hive partitioning; this is kept for API
+            compatibility.
 
         Returns
         -------
@@ -106,23 +104,12 @@ class ParquetExporter:
             Output path.
 
         """
-        conn = duckdb.connect()
-        try:
-            if self._options.hive_partitioning and partition_by:
-                partition_str = ", ".join(partition_by)
-                sql = f"""
-                COPY {df.to_arrow(conn=conn)} TO '{path}'
-                (FORMAT PARQUET, HIVE_PARTITION_BY ({partition_str}))
-                """
-            else:
-                df.write_parquet(str(path), compression=self._options.compression)
-            return Path(path)
-        finally:
-            conn.close()
+        df.write_parquet(str(path), compression=self._options.compression)
+        return Path(path)
 
     def export_lazyframe(
         self,
-        lf: "pl.LazyFrame",
+        lf: pl.LazyFrame,
         path: str | Path,
         *,
         partition_by: list[str] | None = None,
@@ -244,11 +231,11 @@ def _generate_sar_chip(
 
 
 def write_static_bundle(
-    tracks_df: "pl.DataFrame",
-    alerts_df: "pl.DataFrame",
-    cables_df: "pl.DataFrame",
+    tracks_df: pl.DataFrame,
+    alerts_df: pl.DataFrame,
+    cables_df: pl.DataFrame,
     ownership_records: list[dict],
- *,
+    *,
     export_dir: str | Path = "data",
     sar_chips: list[tuple[float, float]] | None = None,
     options: ExportOptions | None = None,
@@ -299,17 +286,17 @@ def write_static_bundle(
 
     # ── tracks.parquet ──────────────────────────────────────────────
     tracks_path = export_path / "tracks.parquet"
-    tracks_exporter = ParquetExporter(ExportOptions(
-        compression=opts.compression,
-        hive_partitioning=opts.hive_partitioning,
-        chunk_mb=opts.chunk_mb,
-    ))
+    tracks_exporter = ParquetExporter(
+        ExportOptions(
+            compression=opts.compression,
+            hive_partitioning=opts.hive_partitioning,
+            chunk_mb=opts.chunk_mb,
+        )
+    )
     # Ensure timestamp is a date for partitioning
     if opts.hive_partitioning and "year" not in tracks_df.columns:
         # We can't partition if year/month/day aren't present
-        tracks_path = tracks_exporter.export_dataframe(
-            tracks_df, tracks_path, partition_by=None
-        )
+        tracks_path = tracks_exporter.export_dataframe(tracks_df, tracks_path, partition_by=None)
     else:
         partition_cols = ["year", "month", "day"] if opts.hive_partitioning else None
         tracks_path = tracks_exporter.export_dataframe(
@@ -318,25 +305,25 @@ def write_static_bundle(
 
     # ── alerts.parquet ─────────────────────────────────────────────
     alerts_path = export_path / "alerts.parquet"
-    alerts_exporter = ParquetExporter(ExportOptions(
-        compression=opts.compression,
-        hive_partitioning=False,
-        chunk_mb=opts.chunk_mb,
-    ))
-    alerts_path = alerts_exporter.export_dataframe(
-        alerts_df, alerts_path, partition_by=None
+    alerts_exporter = ParquetExporter(
+        ExportOptions(
+            compression=opts.compression,
+            hive_partitioning=False,
+            chunk_mb=opts.chunk_mb,
+        )
     )
+    alerts_path = alerts_exporter.export_dataframe(alerts_df, alerts_path, partition_by=None)
 
     # ── cables.parquet ─────────────────────────────────────────────
     cables_path = export_path / "cables.parquet"
-    cables_exporter = ParquetExporter(ExportOptions(
-        compression=opts.compression,
-        hive_partitioning=False,
-        chunk_mb=opts.chunk_mb,
-    ))
-    cables_path = cables_exporter.export_dataframe(
-        cables_df, cables_path, partition_by=None
+    cables_exporter = ParquetExporter(
+        ExportOptions(
+            compression=opts.compression,
+            hive_partitioning=False,
+            chunk_mb=opts.chunk_mb,
+        )
     )
+    cables_path = cables_exporter.export_dataframe(cables_df, cables_path, partition_by=None)
 
     # ── ownership.json ─────────────────────────────────────────────
     ownership_path = export_path / "ownership.json"
@@ -346,16 +333,16 @@ def write_static_bundle(
     if sar_chips is None:
         # Default: chokepoint locations from EMODnet
         sar_chips = [
-            (15.0, 55.2),   # Bornholm Basin
-            (19.0, 56.5),   # Gotland Deep
-            (25.5, 60.0),   # Gulf of Finland
-            (10.6, 57.7),   # Skagen passage
-            (11.0, 54.5),   # Fehmarn Belt
+            (15.0, 55.2),  # Bornholm Basin
+            (19.0, 56.5),  # Gotland Deep
+            (25.5, 60.0),  # Gulf of Finland
+            (10.6, 57.7),  # Skagen passage
+            (11.0, 54.5),  # Fehmarn Belt
         ]
 
     chip_records: list[dict] = []
     for lon, lat in sar_chips:
-        chip_meta = _generate_sar_chip(lon, lat, chip_size=opts.chip_size if hasattr(opts, 'chip_size') else 256)
+        chip_meta = _generate_sar_chip(lon, lat)
         chip_path = sar_chips_dir / f"{chip_meta['chip_id']}.json"
         chip_path.write_text(json.dumps(chip_meta), encoding="utf-8")
         chip_records.append(chip_meta)
