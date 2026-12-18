@@ -42,6 +42,7 @@ __all__ = [
     "project_to_metric",
     "reproject_to_wgs84",
     "write_infrastructure_parquet",
+    "build_chokepoint_corridors",
 ]
 
 NMI_PER_METER = 1.0 / 1852.0
@@ -128,6 +129,22 @@ def buffer_infrastructure(geometry: BaseGeometry, buffer_m: float = BUFFER_METER
     metric = project_to_metric(geometry)
     buffered = metric.buffer(buffer_m, quad_segs=64)
     return reproject_to_wgs84(buffered)
+
+
+def _chokepoint_buffer(name: str, lon: float, lat: float, buffer_m: float = BUFFER_METERS) -> BaseGeometry:
+    """Build a 2-nm buffer around a chokepoint (lon, lat in WGS84)."""
+    from shapely.geometry import Point
+    pt = Point(lon, lat)
+    return buffer_infrastructure(pt, buffer_m)
+
+
+def build_chokepoint_corridors(buffer_m: float = BUFFER_METERS) -> list[CorridorRecord]:
+    """Build 2-nm buffers around all defined CHOKEPOINTS, returning CorridorRecords."""
+    records: list[CorridorRecord] = []
+    for name, lon, lat in CHOKEPOINTS:
+        geom = _chokepoint_buffer(name, lon, lat, buffer_m)
+        records.append(CorridorRecord(name=name, kind="chokepoint"))
+    return records
 
 
 def _pd_isna(value: Any) -> bool:

@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any, Self
 
 import duckdb
+from core.duckdb import bounded_memory_duckdb
 import httpx
 
 __all__ = [
@@ -88,7 +89,9 @@ def validate_lei_record(record: LEIRecord) -> ValidationResult:
         reasons.append(f"registration.status={record.registration_status!r}")
 
     today = datetime.now(tz=UTC).date()
-    if record.next_renewal_date is not None and record.next_renewal_date < today:
+    if record.next_renewal_date is None:
+        reasons.append("nextRenewalDate missing")
+    elif record.next_renewal_date < today:
         reasons.append(f"nextRenewalDate={record.next_renewal_date.isoformat()} expired")
 
     if record.corroboration_level != "FULLY_CORROBORATED":
@@ -103,8 +106,10 @@ def validate_lei_record(record: LEIRecord) -> ValidationResult:
     if record.conformity_flag != "CONFORMING":
         reasons.append(f"conformityFlag={record.conformity_flag!r}")
 
-    # successorEntity references are allowed; simply record presence
-    # (rule 7 is resolution, not rejection)
+    # Rule 7: successorEntity must be resolvable if present
+    if record.successor_entity is not None:
+        if not _successor_exists(record.successor_entity):
+            reasons.append(f"successorEntity={record.successor_entity!r} not found in registry")
 
     return ValidationResult(
         lei=record.lei,
@@ -120,6 +125,26 @@ def _parse_date(value: str | None) -> date | None:
         return date.fromisoformat(value[:10])
     except ValueError:
         return None
+
+
+def _successor_exists(successor_lei: str) -> bool:
+    """Check if a successor LEI exists in the local registry."""
+    try:
+        with bounded_memory_duckdb() as db:
+            conn = db.connection
+            for table in ("lei_cache", "lei_relations"):
+                try:
+                    row = conn.execute(
+                        f"SELECT 1 FROM {table} WHERE lei = ? OR child_lei = ? OR parent_lei = ?",
+                        (successor_lei, successor_lei, successor_lei),
+                    ).fetchone()
+                    if row is not None:
+                        return True
+                except Exception:
+                    continue
+            return False
+    except Exception:
+        return False
 
 
 def _dict_get(d: dict[str, Any], *keys: str) -> Any:
