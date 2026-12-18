@@ -46,7 +46,22 @@ class ModelCheckpoint:
 
 
 def device_for_training() -> torch.device:
-    """Return CPU device for testing compatibility."""
+    """Return the best available device: CUDA > MPS > CPU."""
+    if torch.cuda.is_available():
+        return torch.device("cuda")
+    if torch.backends.mps.is_available():
+        try:
+            # Verify SDPA supports dropout on MPS (required by the encoder)
+            from torch.nn.functional import scaled_dot_product_attention
+
+            q = torch.randn(1, 1, 8, 4, device="mps", requires_grad=True)
+            k = torch.randn(1, 1, 8, 4, device="mps", requires_grad=True)
+            v = torch.randn(1, 1, 8, 4, device="mps", requires_grad=True)
+            scaled_dot_product_attention(q, k, v, dropout_p=0.1)
+        except NotImplementedError:
+            pass
+        else:
+            return torch.device("mps")
     return torch.device("cpu")
 
 
@@ -117,7 +132,7 @@ class TrainsTransformer(nn.Module):
         self.emb_cog = nn.Embedding(num_cog_tokens, d_model)
 
         # Positional encoding buffer (sinusoidal)
-        self.pos_encoding: torch.Tensor = self._sinusoidal_pos_encoding(512, d_model)
+        self.register_buffer("pos_encoding", self._sinusoidal_pos_encoding(512, d_model))
 
         encoder_layer = nn.TransformerEncoderLayer(
             d_model=d_model,
@@ -129,6 +144,14 @@ class TrainsTransformer(nn.Module):
             norm_first=False,
         )
         self.encoder = nn.TransformerEncoder(encoder_layer, num_layers=num_layers)
+
+        # Fusion MLP: concatenate the four modality embeddings
+        # (4*d_model) and project back to d_model.
+        self.fusion = nn.Sequential(
+            nn.Linear(4 * d_model, 4 * d_model),
+            nn.GELU(),
+            nn.Linear(4 * d_model, d_model),
+        )
 
         # Four prediction heads
         self.heads = PredictionHeads(
@@ -179,11 +202,8 @@ class TrainsTransformer(nn.Module):
         # Concatenate embeddings -> (batch, seq, 4*d_model)
         x = torch.cat([emb_lat, emb_lon, emb_sog, emb_cog], dim=2)
 
-        # Reduce back to d_model via average projection
-        x = x.mean(dim=2, keepdim=True).expand(-1, -1, self.d_model)
-        # Actually, simpler: project each modality embedding and sum
-        # Use sum of four modality embeddings for d_model output
-        x = emb_lat + emb_lon + emb_sog + emb_cog
+        # Project concatenated embeddings back to d_model
+        x = self.fusion(x)
 
         # Add positional encoding
         pos = self.pos_encoding[:seq].unsqueeze(0)
