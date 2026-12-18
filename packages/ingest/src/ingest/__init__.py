@@ -3,10 +3,21 @@
 Provides rate-limited async HTTP clients, DuckDB out-of-core streaming
 pipelines, Hive-partitioned Parquet writers, DMA AIS historical
 ingestion, Digitraffic live AIS clients, OpenSanctions maritime
-providers, GLEIF LEI client with corporate traversal, and EMODnet
-submarine infrastructure corridor buffering.
+providers, GLEIF LEI client with corporate traversal, EMODnet
+submarine infrastructure corridor buffering, and CDSE Sentinel-1
+GRD product fetching with quota enforcement.
 """
 
+from .cdse_sar import (
+    CDSEConfig,
+    CDSEError,
+    ProductMetadata,
+    QuotaConfig,
+    QuotaExceededError,
+    QuotaLedger,
+    Sentinel1GRDFetcher,
+    product_from_odata,
+)
 from .client import IngestClient, IngestClientError, RateLimiter
 from .digitraffic import DigitrafficClient, DigitrafficError, VesselMetadata
 from .dma import AISIngestResult, DMADialect, DMADialectError, DMAIngester
@@ -58,6 +69,8 @@ __all__ = [
     "EMODNET_DATA_DIR",
     "NMI_PER_METER",
     "AISIngestResult",
+    "CDSEConfig",
+    "CDSEError",
     "CorridorRecord",
     "DMADialect",
     "DMADialectError",
@@ -76,7 +89,12 @@ __all__ = [
     "OpenSanctionsMaritimeLoader",
     "PartitionedDataset",
     "PipelineConfig",
+    "ProductMetadata",
+    "QuotaConfig",
+    "QuotaExceededError",
+    "QuotaLedger",
     "RateLimiter",
+    "Sentinel1GRDFetcher",
     "StreamingPipeline",
     "ValidationResult",
     "VesselMetadata",
@@ -87,6 +105,7 @@ __all__ = [
     "is_flag_volatile",
     "lei_record_from_api",
     "load_emodnet_features",
+    "product_from_odata",
     "project_to_metric",
     "relation_from_api",
     "reproject_to_wgs84",
