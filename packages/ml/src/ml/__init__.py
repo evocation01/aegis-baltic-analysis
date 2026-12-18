@@ -3,9 +3,20 @@
 Provides Polars 2.1 lazy feature loaders, PyTorch 2.15 models,
 leak-free evaluation harnesses, static browser Parquet exporters,
 four-hot trajectory track builders, TrAISformer causal Transformers,
-and GeoTrackNet-style NFA detectors.
+GeoTrackNet-style NFA detectors, behavioral heuristics, SAR CFAR detection,
+and composite risk fusion.
 """
 
+from .behaviors import (
+    AnchorDragConfig,
+    BehaviorHit,
+    BlackoutConfig,
+    STSConfig,
+    circular_angular_diff,
+    detect_anchor_drag,
+    detect_blackout,
+    detect_sts_rendezvous,
+)
 from .evaluation import EvalConfig, EvaluationHarness, LeakDetector
 from .exporter import ExportOptions, ParquetExporter
 from .features import FeatureLoader, LazyFeatureConfig, LazyScanError
@@ -16,6 +27,26 @@ from .nfa import (
     NFAConfig,
     NfaDetector,
     compute_nfa,
+)
+from .risk_fusion import (
+    RiskAssessment,
+    RiskConfig,
+    RiskProvenance,
+    compute_behavior_score,
+    compute_nfa_score,
+    compute_risk,
+    compute_sanctions_score,
+    compute_sar_score,
+    fuse_behavior_hits,
+    level_for_score,
+)
+from .sar_cfar import (
+    AssociationConfig,
+    AssociationResult,
+    CFARConfig,
+    CFARDetection,
+    SARCFARDetector,
+    associate_detections_to_tracks,
 )
 from .tracks import BalticBounds, FourHotTokenizer, LazyTrackBuilder, LazyTrackConfig
 from .traisformer import (
@@ -57,4 +88,28 @@ __all__ = [
     "compute_nfa",
     "deterministic_init",
     "device_for_training",
+    "AnchorDragConfig",
+    "BlackoutConfig",
+    "BehaviorHit",
+    "STSConfig",
+    "circular_angular_diff",
+    "detect_anchor_drag",
+    "detect_blackout",
+    "detect_sts_rendezvous",
+    "RiskAssessment",
+    "RiskConfig",
+    "RiskProvenance",
+    "AssociationConfig",
+    "AssociationResult",
+    "CFARConfig",
+    "CFARDetection",
+    "SARCFARDetector",
+    "compute_behavior_score",
+    "compute_nfa_score",
+    "compute_risk",
+    "compute_sanctions_score",
+    "compute_sar_score",
+    "fuse_behavior_hits",
+    "level_for_score",
+    "associate_detections_to_tracks",
 ]
