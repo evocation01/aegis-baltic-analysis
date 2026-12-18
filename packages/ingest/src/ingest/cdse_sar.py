@@ -10,10 +10,11 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import time
+import types
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Self
 
 import duckdb
 import httpx
@@ -85,7 +86,15 @@ class ProductMetadata:
 
 def _parse_odata_datetime(value: str) -> datetime:
     """Parse OData ISO-8601 datetime (trailing Z into UTC offset)."""
-    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    return datetime.fromisoformat(value)
+
+
+def _odata_string_filter(name: str, value: str) -> str:
+    """Build OData string attribute filter fragment."""
+    return (
+        f"Attributes/OData.CSC.StringAttribute/any(att: att/Name eq '{name}' "
+        f"and att/OData.CSC.StringAttribute/Value eq '{value}')"
+    )
 
 
 def product_from_odata(item: dict[str, Any]) -> ProductMetadata:
@@ -144,7 +153,8 @@ class QuotaLedger:
 
     def _ensure_open(self) -> duckdb.DuckDBPyConnection:
         if self._conn is None:
-            raise CDSEError("QuotaLedger is closed")
+            msg = "QuotaLedger is closed"
+            raise CDSEError(msg)
         return self._conn
 
     @staticmethod
@@ -189,14 +199,15 @@ class QuotaLedger:
         """Return current daily and monthly usage counts and bytes."""
         conn = self._ensure_open()
         date_key, month_key = self._keys()
-        daily_row = conn.execute(
-            "SELECT calls, bytes_downloaded FROM sar_quota_ledger WHERE date_key = ? AND month_key = ?",
-            (date_key, month_key),
-        ).fetchone()
-        monthly_row = conn.execute(
-            "SELECT SUM(calls), SUM(bytes_downloaded) FROM sar_quota_ledger WHERE month_key = ?",
-            (month_key,),
-        ).fetchone()
+        daily_sql = (
+            "SELECT calls, bytes_downloaded FROM sar_quota_ledger "
+            "WHERE date_key = ? AND month_key = ?"
+        )
+        daily_row = conn.execute(daily_sql, (date_key, month_key)).fetchone()
+        monthly_sql = (
+            "SELECT SUM(calls), SUM(bytes_downloaded) FROM sar_quota_ledger WHERE month_key = ?"
+        )
+        monthly_row = conn.execute(monthly_sql, (month_key,)).fetchone()
         return {
             "daily_calls": int(daily_row[0]) if daily_row else 0,
             "daily_bytes": int(daily_row[1]) if daily_row else 0,
@@ -209,6 +220,7 @@ class QuotaLedger:
         }
 
     def close(self) -> None:
+        """Close the DuckDB connection if open."""
         if self._conn is not None:
             self._conn.close()
             self._conn = None
@@ -240,7 +252,8 @@ class Sentinel1GRDFetcher:
         }
         resp = await client.post(self._config.token_url, data=data)
         if resp.status_code != 200:
-            raise CDSEError(f"Token request failed with status {resp.status_code}")
+            msg = f"Token request failed with status {resp.status_code}"
+            raise CDSEError(msg)
         payload = resp.json()
         token = payload["access_token"]
         expires_in = int(payload.get("expires_in", 3600))
@@ -267,16 +280,20 @@ class Sentinel1GRDFetcher:
                 last_exc = e
                 if attempt < self._config.max_retries - 1:
                     await asyncio.sleep(2**attempt)
-        raise CDSEError(f"Request failed after {self._config.max_retries} attempts") from last_exc
+        msg = f"Request failed after {self._config.max_retries} attempts"
+        raise CDSEError(msg) from last_exc
 
     def _ensure_quota(self) -> None:
         if not self._quota.check_quota(
             self._config.quota.daily_limit, self._config.quota.monthly_limit
         ):
             usage = self._quota.get_usage()
-            raise QuotaExceededError(
-                f"Quota exceeded: {usage['daily_calls']}/{self._config.quota.daily_limit} daily; monthly: {usage['monthly_calls']}/{self._config.quota.monthly_limit}"
+            msg = (
+                f"Quota exceeded: "
+                f"{usage['daily_calls']}/{self._config.quota.daily_limit} daily; monthly: "
+                f"{usage['monthly_calls']}/{self._config.quota.monthly_limit}"
             )
+            raise QuotaExceededError(msg)
 
     async def search_products(
         self,
@@ -300,11 +317,17 @@ class Sentinel1GRDFetcher:
         headers = {"Authorization": f"Bearer {token}"}
 
         min_lon, min_lat, max_lon, max_lat = bbox
+        poly = (
+            f"POLYGON(({min_lon} {min_lat},{max_lon} {min_lat},"
+            f"{max_lon} {max_lat},{min_lon} {max_lat},{min_lon} {min_lat}))"
+        )
+        product_filter = _odata_string_filter("productType", product_type)
+        polarisation_filter = _odata_string_filter("polarisationMode", polarisation)
         filter_parts = [
             "Collection/Name eq 'SENTINEL-1'",
-            f"Attributes/OData.CSC.StringAttribute/any(att: att/Name eq 'productType' and att/OData.CSC.StringAttribute/Value eq '{product_type}')",
-            f"Attributes/OData.CSC.StringAttribute/any(att: att/Name eq 'polarisationMode' and att/OData.CSC.StringAttribute/Value eq '{polarisation}')",
-            f"OData.CSC.Intersects(area=geography'SRID=4326;POLYGON(({min_lon} {min_lat},{max_lon} {min_lat},{max_lon} {max_lat},{min_lon} {max_lat},{min_lon} {min_lat}))')",
+            product_filter,
+            polarisation_filter,
+            f"OData.CSC.Intersects(area=geography'SRID=4326;{poly}')",
             f"ContentDate/Start ge {start_date.isoformat()}Z",
             f"ContentDate/Start le {end_date.isoformat()}Z",
         ]
@@ -317,16 +340,15 @@ class Sentinel1GRDFetcher:
                     ab = alert.get("bbox", None)
                     if ab:
                         a_min_lon, a_min_lat, a_max_lon, a_max_lat = ab
-                        filter_parts.append(
-                            f"OData.CSC.Intersects(area=geography'SRID=4326;POLYGON(({a_min_lon} {a_min_lat},{a_max_lon} {a_min_lat},{a_max_lon} {a_max_lat},{a_min_lon} {a_max_lat}))')"
+                        apoly = (
+                            f"POLYGON(({a_min_lon} {a_min_lat},"
+                            f"{a_max_lon} {a_min_lat},{a_max_lon} {a_max_lat},"
+                            f"{a_min_lon} {a_max_lat}))"
                         )
-                elif alert_type == "nfa_anomaly":
-                    ast = alert.get("start_date", None)
-                    aet = alert.get("end_date", None)
-                    if ast and aet:
-                        filter_parts.append(f"ContentDate/Start ge {ast.isoformat()}Z")
-                        filter_parts.append(f"ContentDate/Start le {aet.isoformat()}Z")
-                elif alert_type == "scheduled_sweep":
+                        filter_parts.append(
+                            f"OData.CSC.Intersects(area=geography'SRID=4326;{apoly}')"
+                        )
+                elif alert_type in {"nfa_anomaly", "scheduled_sweep"}:
                     ast = alert.get("start_date", None)
                     aet = alert.get("end_date", None)
                     if ast and aet:
@@ -389,7 +411,8 @@ class Sentinel1GRDFetcher:
             computed = _compute_md5(temp_path)
             if computed.lower() != product.checksum.lower():
                 temp_path.unlink(missing_ok=True)
-                raise CDSEError(f"Checksum mismatch for {product.name}")
+                msg = f"Checksum mismatch for {product.name}"
+                raise CDSEError(msg)
 
         temp_path.rename(output_path)
         self._quota.increment(bytes_written)
@@ -400,14 +423,20 @@ class Sentinel1GRDFetcher:
         return self._quota.get_usage()
 
     async def close(self) -> None:
+        """Close the HTTP client session if open."""
         if self._client is not None and not self._client.is_closed:
             await self._client.aclose()
         self._quota.close()
 
-    async def __aenter__(self) -> Sentinel1GRDFetcher:
+    async def __aenter__(self) -> Self:
         return self
 
-    async def __aexit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: object,
+        exc_tb: types.TracebackType | None,
+    ) -> None:
         await self.close()
 
 
