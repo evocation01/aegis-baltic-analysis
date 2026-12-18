@@ -31,6 +31,7 @@ from .nfa import (
 from .risk_fusion import (
     RiskAssessment,
     RiskConfig,
+    RiskEvidenceItem,
     RiskProvenance,
     compute_behavior_score,
     compute_nfa_score,
@@ -45,8 +46,11 @@ from .sar_cfar import (
     AssociationResult,
     CFARConfig,
     CFARDetection,
+    DarkVesselCandidate,
     SARCFARDetector,
     associate_detections_to_tracks,
+    extrapolate_track_to_epoch,
+    identify_dark_vessels,
 )
 from .tracks import BalticBounds, FourHotTokenizer, LazyTrackBuilder, LazyTrackConfig
 from .traisformer import (
@@ -98,11 +102,13 @@ __all__ = [
     "detect_sts_rendezvous",
     "RiskAssessment",
     "RiskConfig",
+    "RiskEvidenceItem",
     "RiskProvenance",
     "AssociationConfig",
     "AssociationResult",
     "CFARConfig",
     "CFARDetection",
+    "DarkVesselCandidate",
     "SARCFARDetector",
     "compute_behavior_score",
     "compute_nfa_score",
@@ -112,4 +118,6 @@ __all__ = [
     "fuse_behavior_hits",
     "level_for_score",
     "associate_detections_to_tracks",
+    "identify_dark_vessels",
+    "extrapolate_track_to_epoch",
 ]

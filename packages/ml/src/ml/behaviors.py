@@ -52,6 +52,7 @@ class STSConfig:
     max_distance_m: float = 500.0
     max_sog_knots: float = 3.0
     min_duration_minutes: float = 120.0
+    port_boundaries: tuple[Any, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -232,6 +233,15 @@ def detect_sts_rendezvous(
                 sog_a = float(row["sog"]) if row["sog"] is not None else None
                 sog_b = float(row["sog_a"]) if row["sog_a"] is not None else None
                 if d is None or d > cfg.max_distance_m:
+                    continue
+                # Port-boundary exclusion: skip if both vessels are inside a port area
+                in_port_a = _point_in_buffers(
+                    float(row["lon"]), float(row["lat"]), cfg.port_boundaries
+                )
+                in_port_b = _point_in_buffers(
+                    float(row["lon_a"]), float(row["lat_a"]), cfg.port_boundaries
+                )
+                if in_port_a and in_port_b:
                     continue
                 if (
                     sog_a is None

@@ -20,26 +20,30 @@ __all__ = [
     "AssociationResult",
     "CFARConfig",
     "CFARDetection",
+    "DarkVesselCandidate",
     "SARCFARDetector",
+    "associate_detections_to_tracks",
+    "identify_dark_vessels",
 ]
 
 
 @dataclass(frozen=True)
 class CFARConfig:
-    """Configuration for 2D CA-CFAR detector."""
+    """Configuration for the 2D adaptive CFAR detector."""
 
     guard_size: tuple[int, int] = (3, 3)
     window_size: tuple[int, int] = (15, 15)
     pfa: float = 1e-6
     rank: float | None = None
     min_distance_pixels: int = 5
+    method: str = "CA"
 
 
 @dataclass(frozen=True)
 class AssociationConfig:
     """Configuration for Hungarian track association."""
 
-    max_distance_km: float = 5.0
+    max_distance_km: float = 0.5  # 500 m gating cutoff
     max_time_diff_seconds: float = 3600.0
     cost_weight_distance: float = 1.0
     cost_weight_time: float = 0.1
@@ -56,6 +60,17 @@ class CFARDetection:
     snr_db: float
     timestamp: str
     metadata: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class DarkVesselCandidate:
+    """An unmatched SAR detection with no AIS track — a candidate dark vessel."""
+
+    detection: CFARDetection
+    radar_epoch: str
+    mmsi: int | None = None
+    confidence: float = 0.0
+    matched: bool = False
 
 
 @dataclass(frozen=True)
@@ -133,6 +148,7 @@ class SARCFARDetector:
         image_db: np.ndarray,
         georef: dict[str, Any],
         timestamp: str,
+        land_mask: np.ndarray | None = None,
     ) -> list[CFARDetection]:
         """Run CA-CFAR detection on a dB-scaled SAR image."""
         if image_db.ndim != 2:
@@ -152,6 +168,17 @@ class SARCFARDetector:
 
         detections_mask = image_db > threshold
         peaks = _find_local_maxima(detections_mask, self._config.min_distance_pixels)
+
+        # Apply land mask: exclude detections on land cells
+        if land_mask is not None:
+            valid: list[tuple[int, int]] = []
+            for r, c in peaks:
+                if (
+                    not (0 <= r < land_mask.shape[0] and 0 <= c < land_mask.shape[1])
+                    or not land_mask[r, c]
+                ):
+                    valid.append((r, c))
+            peaks = valid
 
         detections: list[CFARDetection] = []
         lat0 = georef.get("lat0", 0.0)
@@ -178,6 +205,26 @@ class SARCFARDetector:
                 )
             )
         return detections
+
+    def detect_channels(
+        self,
+        channels: dict[str, np.ndarray],
+        georef: dict[str, Any],
+        timestamp: str,
+        land_mask: np.ndarray | None = None,
+    ) -> list[CFARDetection]:
+        """Run CFAR detection across multiple SAR channels (e.g., VV+VH).
+
+        Detections are merged keeping the highest-SNR detection per pixel.
+        """
+        merged: dict[tuple[int, int], CFARDetection] = {}
+        for image in channels.values():
+            ch_detections = self.detect(image, georef, timestamp, land_mask=land_mask)
+            for det in ch_detections:
+                key = (det.row, det.col)
+                if key not in merged or det.snr_db > merged[key].snr_db:
+                    merged[key] = det
+        return list(merged.values())
 
 
 def _haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
@@ -251,3 +298,68 @@ def associate_detections_to_tracks(
     )
 
 
+def identify_dark_vessels(
+    detections: list[CFARDetection],
+    result: AssociationResult,
+    timestamp: str | None = None,
+) -> list[DarkVesselCandidate]:
+    """Identify unmatched CFAR detections as dark vessel candidates."""
+    if not result.unmatched_detections:
+        return []
+    ts = timestamp or (detections[0].timestamp if detections else "")
+    return [
+        DarkVesselCandidate(
+            detection=detections[i],
+            radar_epoch=ts,
+            mmsi=None,
+            matched=False,
+        )
+        for i in result.unmatched_detections
+    ]
+
+
+def extrapolate_track_to_epoch(
+    track: list[dict[str, Any]],
+    epoch: str,
+) -> dict[str, Any] | None:
+    """Extrapolate track positions linearly to the radar capture epoch.
+
+    Uses the first and last track points to estimate velocity (deg/sec
+    per component), then projects to ``epoch``.
+    """
+    if len(track) < 2:
+        return None
+
+    parsed: list[tuple[datetime, float, float]] = []
+    for t in track:
+        ts = t.get("timestamp")
+        dt = datetime.fromisoformat(str(ts).replace("Z", "+00:00")) if isinstance(ts, str) else ts
+        parsed.append((dt, float(t.get("lat", 0.0)), float(t.get("lon", 0.0))))
+    parsed.sort(key=lambda x: x[0])
+
+    first_dt, first_lat, first_lon = parsed[0]
+    last_dt, last_lat, last_lon = parsed[-1]
+    dts = (last_dt - first_dt).total_seconds()
+    if dts <= 0:
+        return None
+
+    v_lat = (last_lat - first_lat) / dts
+    v_lon = (last_lon - first_lon) / dts
+
+    epoch_dt = datetime.fromisoformat(str(epoch).replace("Z", "+00:00"))
+    dt_sec = (epoch_dt - last_dt).total_seconds()
+    lat = last_lat + v_lat * dt_sec
+    lon = last_lon + v_lon * dt_sec
+    return {"lat": lat, "lon": lon, "timestamp": epoch}
+
+
+__all__ = [
+    "AssociationConfig",
+    "AssociationResult",
+    "CFARConfig",
+    "CFARDetection",
+    "DarkVesselCandidate",
+    "SARCFARDetector",
+    "associate_detections_to_tracks",
+    "identify_dark_vessels",
+]
