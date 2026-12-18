@@ -11,6 +11,7 @@ export default defineConfig({
     coverage: {
       provider: "istanbul",
       reporter: ["text", "html", "json"],
+      exclude: ["**/api-client/**"],
       thresholds: {
         statements: 100,
         branches: 100,

@@ -4,6 +4,34 @@ export type ClientOptions = {
     baseUrl: `${string}://${string}` | (string & {});
 };
 
+/**
+ * HTTPValidationError
+ */
+export type HttpValidationError = {
+    /**
+     * Detail
+     */
+    detail?: Array<ValidationError>;
+};
+
+/**
+ * ValidationError
+ */
+export type ValidationError = {
+    /**
+     * Location
+     */
+    loc: Array<string | number>;
+    /**
+     * Message
+     */
+    msg: string;
+    /**
+     * Error Type
+     */
+    type: string;
+};
+
 export type HealthHealthGetData = {
     body?: never;
     path?: never;
@@ -43,6 +71,148 @@ export type ListVesselsVesselsGetResponses = {
 };
 
 export type ListVesselsVesselsGetResponse = ListVesselsVesselsGetResponses[keyof ListVesselsVesselsGetResponses];
+
+export type ListAlertsAlertsGetData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/alerts';
+};
+
+export type ListAlertsAlertsGetResponses = {
+    /**
+     * Response List Alerts Alerts Get
+     *
+     * Successful Response
+     */
+    200: Array<{
+        [key: string]: unknown;
+    }>;
+};
+
+export type ListAlertsAlertsGetResponse = ListAlertsAlertsGetResponses[keyof ListAlertsAlertsGetResponses];
+
+export type ListCablesCablesGetData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/cables';
+};
+
+export type ListCablesCablesGetResponses = {
+    /**
+     * Response List Cables Cables Get
+     *
+     * Successful Response
+     */
+    200: Array<{
+        [key: string]: unknown;
+    }>;
+};
+
+export type ListCablesCablesGetResponse = ListCablesCablesGetResponses[keyof ListCablesCablesGetResponses];
+
+export type GetTrackTracksMmsiGetData = {
+    body?: never;
+    path: {
+        /**
+         * Mmsi
+         */
+        mmsi: number;
+    };
+    query?: never;
+    url: '/tracks/{mmsi}';
+};
+
+export type GetTrackTracksMmsiGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type GetTrackTracksMmsiGetError = GetTrackTracksMmsiGetErrors[keyof GetTrackTracksMmsiGetErrors];
+
+export type GetTrackTracksMmsiGetResponses = {
+    /**
+     * Response Get Track Tracks  Mmsi  Get
+     *
+     * Successful Response
+     */
+    200: Array<{
+        [key: string]: unknown;
+    }>;
+};
+
+export type GetTrackTracksMmsiGetResponse = GetTrackTracksMmsiGetResponses[keyof GetTrackTracksMmsiGetResponses];
+
+export type GetSarEventSarEventIdGetData = {
+    body?: never;
+    path: {
+        /**
+         * Event Id
+         */
+        event_id: string;
+    };
+    query?: never;
+    url: '/sar/{event_id}';
+};
+
+export type GetSarEventSarEventIdGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type GetSarEventSarEventIdGetError = GetSarEventSarEventIdGetErrors[keyof GetSarEventSarEventIdGetErrors];
+
+export type GetSarEventSarEventIdGetResponses = {
+    /**
+     * Response Get Sar Event Sar  Event Id  Get
+     *
+     * Successful Response
+     */
+    200: {
+        [key: string]: unknown;
+    };
+};
+
+export type GetSarEventSarEventIdGetResponse = GetSarEventSarEventIdGetResponses[keyof GetSarEventSarEventIdGetResponses];
+
+export type GetOwnershipOwnershipImoGetData = {
+    body?: never;
+    path: {
+        /**
+         * Imo
+         */
+        imo: string;
+    };
+    query?: never;
+    url: '/ownership/{imo}';
+};
+
+export type GetOwnershipOwnershipImoGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type GetOwnershipOwnershipImoGetError = GetOwnershipOwnershipImoGetErrors[keyof GetOwnershipOwnershipImoGetErrors];
+
+export type GetOwnershipOwnershipImoGetResponses = {
+    /**
+     * Response Get Ownership Ownership  Imo  Get
+     *
+     * Successful Response
+     */
+    200: {
+        [key: string]: unknown;
+    };
+};
+
+export type GetOwnershipOwnershipImoGetResponse = GetOwnershipOwnershipImoGetResponses[keyof GetOwnershipOwnershipImoGetResponses];
 
 export type RootGetData = {
     body?: never;

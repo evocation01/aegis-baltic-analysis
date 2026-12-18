@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { HealthHealthGetData, HealthHealthGetResponses, ListVesselsVesselsGetData, ListVesselsVesselsGetResponses, RootGetData, RootGetResponses } from './types.gen';
+import type { GetOwnershipOwnershipImoGetData, GetOwnershipOwnershipImoGetErrors, GetOwnershipOwnershipImoGetResponses, GetSarEventSarEventIdGetData, GetSarEventSarEventIdGetErrors, GetSarEventSarEventIdGetResponses, GetTrackTracksMmsiGetData, GetTrackTracksMmsiGetErrors, GetTrackTracksMmsiGetResponses, HealthHealthGetData, HealthHealthGetResponses, ListAlertsAlertsGetData, ListAlertsAlertsGetResponses, ListCablesCablesGetData, ListCablesCablesGetResponses, ListVesselsVesselsGetData, ListVesselsVesselsGetResponses, RootGetData, RootGetResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -44,6 +44,41 @@ export const healthHealthGet = <ThrowOnError extends boolean = false>(options?: 
  * A list of synthetic vessel records.
  */
 export const listVesselsVesselsGet = <ThrowOnError extends boolean = false>(options?: Options<ListVesselsVesselsGetData, ThrowOnError>): RequestResult<ListVesselsVesselsGetResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListVesselsVesselsGetResponses, unknown, ThrowOnError>({ url: '/vessels', ...options });
+
+/**
+ * List Alerts
+ *
+ * Return synthetic alert records for development and schema validation.
+ */
+export const listAlertsAlertsGet = <ThrowOnError extends boolean = false>(options?: Options<ListAlertsAlertsGetData, ThrowOnError>): RequestResult<ListAlertsAlertsGetResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListAlertsAlertsGetResponses, unknown, ThrowOnError>({ url: '/alerts', ...options });
+
+/**
+ * List Cables
+ *
+ * Return synthetic cable records for development and schema validation.
+ */
+export const listCablesCablesGet = <ThrowOnError extends boolean = false>(options?: Options<ListCablesCablesGetData, ThrowOnError>): RequestResult<ListCablesCablesGetResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListCablesCablesGetResponses, unknown, ThrowOnError>({ url: '/cables', ...options });
+
+/**
+ * Get Track
+ *
+ * Return a synthetic vessel track for the given MMSI.
+ */
+export const getTrackTracksMmsiGet = <ThrowOnError extends boolean = false>(options: Options<GetTrackTracksMmsiGetData, ThrowOnError>): RequestResult<GetTrackTracksMmsiGetResponses, GetTrackTracksMmsiGetErrors, ThrowOnError> => (options.client ?? client).get<GetTrackTracksMmsiGetResponses, GetTrackTracksMmsiGetErrors, ThrowOnError>({ url: '/tracks/{mmsi}', ...options });
+
+/**
+ * Get Sar Event
+ *
+ * Return a synthetic SAR event record by event ID.
+ */
+export const getSarEventSarEventIdGet = <ThrowOnError extends boolean = false>(options: Options<GetSarEventSarEventIdGetData, ThrowOnError>): RequestResult<GetSarEventSarEventIdGetResponses, GetSarEventSarEventIdGetErrors, ThrowOnError> => (options.client ?? client).get<GetSarEventSarEventIdGetResponses, GetSarEventSarEventIdGetErrors, ThrowOnError>({ url: '/sar/{event_id}', ...options });
+
+/**
+ * Get Ownership
+ *
+ * Return synthetic ownership/LEI record for the given IMO.
+ */
+export const getOwnershipOwnershipImoGet = <ThrowOnError extends boolean = false>(options: Options<GetOwnershipOwnershipImoGetData, ThrowOnError>): RequestResult<GetOwnershipOwnershipImoGetResponses, GetOwnershipOwnershipImoGetErrors, ThrowOnError> => (options.client ?? client).get<GetOwnershipOwnershipImoGetResponses, GetOwnershipOwnershipImoGetErrors, ThrowOnError>({ url: '/ownership/{imo}', ...options });
 
 /**
  * Root
