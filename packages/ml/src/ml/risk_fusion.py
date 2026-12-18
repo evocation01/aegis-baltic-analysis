@@ -14,12 +14,32 @@ from typing import Any
 
 @dataclass(frozen=True)
 class RiskConfig:
-    """Weights for composite risk score components (sums to 100)."""
+    """Weights for composite risk score components (sums to 100).
 
-    behavior_weight: float = 30.0
-    sar_weight: float = 30.0
+    Blueprint: NFA 30%, behavioral 25%, unmatched-SAR 25%, sanctions 20%.
+    """
+
+    behavior_weight: float = 25.0
+    sar_weight: float = 25.0
     sanctions_weight: float = 20.0
-    nfa_weight: float = 20.0
+    nfa_weight: float = 30.0
+
+
+@dataclass(frozen=True)
+class RiskEvidenceItem:
+    """Structural provenance link: one contributing factor and its source.
+
+    Blueprint: every factor that moves the composite score must be
+    traceable to the structural system that produced it (AIS behaviors,
+    CFAR detections, sanctions/LEI graph, or NFA anomalies).
+    """
+
+    source_system: str
+    evidence_type: str
+    reference_id: str
+    observed_at: str | None = None
+    weight: float = 0.0
+    detail: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -35,6 +55,7 @@ class RiskProvenance:
     sanctions_matches: list[str] = field(default_factory=list)
     nfa_anomalies: list[str] = field(default_factory=list)
     sources: list[str] = field(default_factory=list)
+    evidence: list[RiskEvidenceItem] = field(default_factory=list)
 
     def component_breakdown(self) -> dict[str, float]:
         return {
@@ -57,8 +78,8 @@ class RiskAssessment:
 
 
 def _score_behavior(flags: list[dict[str, Any]]) -> tuple[float, list[str]]:
-    """Score behavior flags: each flag adds up to 25 pts, capped at max."""
-    max_score = 30.0
+    """Score behavior flags: each flag adds up to 10 pts, capped at the behavior weight (25)."""
+    max_score = 25.0
     per_flag = 10.0
     flag_types: list[str] = []
     n = len(flags)
@@ -71,8 +92,8 @@ def _score_behavior(flags: list[dict[str, Any]]) -> tuple[float, list[str]]:
 
 
 def _score_sar(detections: list[dict[str, Any]]) -> tuple[float, int]:
-    """Score SAR detections: each detection adds up to 10 pts, capped."""
-    max_score = 30.0
+    """Score SAR detections: each detection adds up to 7.5 pts, capped at the SAR weight (25)."""
+    max_score = 25.0
     per_det = 7.5
     n = len(detections)
     score = min(per_det * n, max_score)
@@ -80,7 +101,7 @@ def _score_sar(detections: list[dict[str, Any]]) -> tuple[float, int]:
 
 
 def _score_sanctions(matches: list[dict[str, Any]]) -> tuple[float, list[str]]:
-    """Score sanctions/LEI risk: each match adds up to 10 pts, capped."""
+    """Score sanctions/LEI risk: each match adds up to 10 pts, capped at the sanctions weight (20)."""
     max_score = 20.0
     per_match = 10.0
     match_ids: list[str] = []
@@ -94,8 +115,8 @@ def _score_sanctions(matches: list[dict[str, Any]]) -> tuple[float, list[str]]:
 
 
 def _score_nfa(anomalies: list[dict[str, Any]]) -> tuple[float, list[str]]:
-    """Score NFA anomalies: each anomaly segment adds up to 10 pts, capped."""
-    max_score = 20.0
+    """Score NFA anomalies: each anomaly adds up to 10 pts, capped at the NFA weight (30)."""
+    max_score = 30.0
     per_anomaly = 10.0
     anomaly_ids: list[str] = []
     n = len(anomalies)
@@ -139,6 +160,54 @@ def compute_risk(
     sanctions_score, sanctions_ids = _score_sanctions(sanctions_matches)
     nfa_score, nfa_ids = _score_nfa(nfa_anomalies)
 
+    evidence: list[RiskEvidenceItem] = []
+    now = computed_at or datetime.now(UTC).isoformat()
+
+    for f in behavior_flags:
+        evidence.append(
+            RiskEvidenceItem(
+                source_system="ais_behavior",
+                evidence_type=f.get("flag_type", "unknown"),
+                reference_id=str(f.get("mmsi", mmsi)),
+                observed_at=f.get("timestamp") or now,
+                weight=f.get("weight", 0.0),
+                detail=f.get("detail", {}),
+            )
+        )
+    for d in sar_detections:
+        evidence.append(
+            RiskEvidenceItem(
+                source_system="sar_cfar",
+                evidence_type="sar_detection",
+                reference_id=str(d.get("snr_db", "unknown")),
+                observed_at=d.get("timestamp") or now,
+                weight=float(d.get("snr_db", 0.0)),
+                detail=d,
+            )
+        )
+    for m in sanctions_matches:
+        evidence.append(
+            RiskEvidenceItem(
+                source_system="sanctions",
+                evidence_type="sanction_match",
+                reference_id=str(m.get("entity_id") or m.get("name") or m),
+                observed_at=m.get("observed_at") or now,
+                weight=m.get("weight", 0.0),
+                detail=m,
+            )
+        )
+    for a in nfa_anomalies:
+        evidence.append(
+            RiskEvidenceItem(
+                source_system="nfa",
+                evidence_type="nfa_anomaly",
+                reference_id=str(a.get("cell_id") or a.get("segment_id") or a),
+                observed_at=a.get("observed_at") or now,
+                weight=float(a.get("weight", 0.0)),
+                detail=a,
+            )
+        )
+
     provenance = RiskProvenance(
         behavior_score=behavior_score,
         sar_score=sar_score,
@@ -149,6 +218,7 @@ def compute_risk(
         sanctions_matches=sanctions_ids,
         nfa_anomalies=nfa_ids,
         sources=sources or [],
+        evidence=evidence,
     )
 
     total = round(
@@ -195,6 +265,7 @@ __all__ = [
     "RiskAssessment",
     "RiskConfig",
     "RiskProvenance",
+    "RiskEvidenceItem",
     "compute_behavior_score",
     "compute_nfa_score",
     "compute_risk",

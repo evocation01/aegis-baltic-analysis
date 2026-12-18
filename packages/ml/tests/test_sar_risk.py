@@ -29,6 +29,7 @@ from ml.behaviors import (
 from ml.risk_fusion import (
     RiskAssessment,
     RiskConfig,
+    RiskEvidenceItem,
     RiskProvenance,
     compute_behavior_score,
     compute_nfa_score,
@@ -43,8 +44,11 @@ from ml.sar_cfar import (
     AssociationResult,
     CFARConfig,
     CFARDetection,
+    DarkVesselCandidate,
     SARCFARDetector,
     associate_detections_to_tracks,
+    extrapolate_track_to_epoch,
+    identify_dark_vessels,
 )
 from shapely.geometry import Point
 
@@ -282,7 +286,7 @@ class TestRiskFusion:
     def test_compute_behavior_score_capped(self) -> None:
         flags = [{"flag_type": "anchor_drag", "detail": {}} for _ in range(10)]
         score, types = compute_behavior_score(flags)
-        assert score == 30.0  # Capped at max 30
+        assert score == 25.0  # Capped at max 25
         assert types == ["anchor_drag"]
 
     def test_compute_sar_score(self) -> None:
@@ -294,7 +298,7 @@ class TestRiskFusion:
     def test_compute_sar_score_capped(self) -> None:
         detections = [{"snr_db": 20} for _ in range(10)]
         score, count = compute_sar_score(detections)
-        assert score == 30.0  # Capped at max 30
+        assert score == 25.0  # Capped at max 25
         assert count == 10
 
     def test_compute_sanctions_score(self) -> None:
@@ -470,9 +474,148 @@ class TestEndToEnd:
         flags = fuse_behavior_hits(hits)
         assessment = compute_risk(mmsi=1, behavior_flags=flags)
 
-        assert assessment.provenance.behavior_score == 30.0  # 3 flags * 10, capped
+        assert assessment.provenance.behavior_score == 25.0  # 3 flags * 10, capped at 25
         assert set(assessment.provenance.behavior_flags) == {
             "anchor_drag",
             "sts_rendezvous",
             "ais_blackout",
         }
+
+
+class TestRiskEvidenceItem:
+    """Tests for structural provenance evidence items."""
+
+    def test_evidence_item_construction(self) -> None:
+        item = RiskEvidenceItem(
+            source_system="sar_cfar",
+            evidence_type="sar_detection",
+            reference_id="det-001",
+            observed_at="2025-01-01T00:00:00Z",
+            weight=25.0,
+            detail={"snr_db": 20.0},
+        )
+        assert item.source_system == "sar_cfar"
+        assert item.evidence_type == "sar_detection"
+        assert item.reference_id == "det-001"
+        assert item.weight == 25.0
+        assert item.detail == {"snr_db": 20.0}
+
+    def test_compute_risk_builds_evidence(self) -> None:
+        assessment = compute_risk(
+            mmsi=123456789,
+            behavior_flags=[{"flag_type": "anchor_drag", "mmsi": 123456789, "detail": {}}],
+            sar_detections=[{"snr_db": 20.0, "timestamp": "2025-01-01T00:00:00Z"}],
+            sanctions_matches=[{"entity_id": "sanction-1"}],
+            nfa_anomalies=[{"cell_id": "cell-1"}],
+        )
+        evidence = assessment.provenance.evidence
+        assert len(evidence) == 4
+        sources = {e.source_system for e in evidence}
+        assert sources == {"ais_behavior", "sar_cfar", "sanctions", "nfa"}
+        types = {e.evidence_type for e in evidence}
+        assert types == {"anchor_drag", "sar_detection", "sanction_match", "nfa_anomaly"}
+        ids = {e.reference_id for e in evidence}
+        assert ids == {"123456789", "20.0", "sanction-1", "cell-1"}
+
+
+class TestDarkVesselCandidate:
+    """Tests for dark vessel candidate identification."""
+
+    def test_identify_dark_vessels_from_unmatched(self) -> None:
+        detections = [
+            CFARDetection(0, 0, 60.0, 25.0, 20.0, "2025-01-01T00:00:00Z"),
+            CFARDetection(10, 10, 60.1, 25.1, 25.0, "2025-01-01T00:00:00Z"),
+            CFARDetection(20, 20, 60.2, 25.2, 15.0, "2025-01-01T00:00:00Z"),
+        ]
+        result = AssociationResult(
+            matched_pairs=[(0, 0)],
+            unmatched_detections=[1, 2],
+            unmatched_tracks=[],
+            cost_matrix=np.full((3, 1), 1e9),
+        )
+        candidates = identify_dark_vessels(detections, result)
+        assert len(candidates) == 2
+        assert all(c.mmsi is None for c in candidates)
+        assert all(not c.matched for c in candidates)
+        assert candidates[0].detection.row == 10
+        assert candidates[1].detection.row == 20
+
+    def test_no_dark_vessels_when_all_matched(self) -> None:
+        detections = [
+            CFARDetection(0, 0, 60.0, 25.0, 20.0, "2025-01-01T00:00:00Z"),
+        ]
+        result = AssociationResult(
+            matched_pairs=[(0, 0)],
+            unmatched_detections=[],
+            unmatched_tracks=[],
+            cost_matrix=np.full((1, 1), 1e9),
+        )
+        candidates = identify_dark_vessels(detections, result)
+        assert candidates == []
+
+
+class TestCFARAdvanced:
+    """Tests for land masking, GO-CFAR, multi-channel, and track extrapolation."""
+
+    def test_land_mask_suppresses_land_detection(self) -> None:
+        detector = SARCFARDetector(CFARConfig(guard_size=(2, 2), window_size=(10, 10), pfa=1e-6))
+        image = np.zeros((50, 50), dtype=np.float32)
+        image[25, 25] = 30.0  # bright target
+        georef = {"lat0": 60.0, "lon0": 25.0, "dlat": 0.001, "dlon": 0.001}
+        # Land mask: mark the target cell as land
+        land_mask = np.zeros((50, 50), dtype=bool)
+        land_mask[25, 25] = True
+        detections = detector.detect(image, georef, "2025-01-01T00:00:00Z", land_mask=land_mask)
+        assert len(detections) == 0
+
+    def test_land_mask_keeps_water_detection(self) -> None:
+        detector = SARCFARDetector(CFARConfig(guard_size=(2, 2), window_size=(10, 10), pfa=1e-6))
+        image = np.zeros((50, 50), dtype=np.float32)
+        image[25, 25] = 30.0
+        georef = {"lat0": 60.0, "lon0": 25.0, "dlat": 0.001, "dlon": 0.001}
+        land_mask = np.zeros((50, 50), dtype=bool)  # all water
+        detections = detector.detect(image, georef, "2025-01-01T00:00:00Z", land_mask=land_mask)
+        assert len(detections) == 1
+
+    def test_go_method_runs(self) -> None:
+        detector = SARCFARDetector(
+            CFARConfig(guard_size=(2, 2), window_size=(10, 10), pfa=1e-6, method="GO")
+        )
+        image = np.zeros((50, 50), dtype=np.float32)
+        image[25, 25] = 30.0
+        georef = {"lat0": 60.0, "lon0": 25.0, "dlat": 0.001, "dlon": 0.001}
+        detections = detector.detect(image, georef, "2025-01-01T00:00:00Z")
+        assert len(detections) == 1
+        assert detections[0].row == 25
+
+    def test_detect_channels_merges_vv_vh(self) -> None:
+        detector = SARCFARDetector(CFARConfig(guard_size=(2, 2), window_size=(10, 10), pfa=1e-6))
+        image = np.zeros((50, 50), dtype=np.float32)
+        image[25, 25] = 30.0
+        image2 = np.zeros((50, 50), dtype=np.float32)
+        image2[30, 30] = 25.0
+        georef = {"lat0": 60.0, "lon0": 25.0, "dlat": 0.001, "dlon": 0.001}
+        detections = detector.detect_channels(
+            {"VV": image, "VH": image2}, georef, "2025-01-01T00:00:00Z"
+        )
+        assert len(detections) == 2
+        positions = {(d.row, d.col) for d in detections}
+        assert (25, 25) in positions
+        assert (30, 30) in positions
+
+    def test_extrapolate_track_to_epoch(self) -> None:
+        track = [
+            {"lat": 60.0, "lon": 25.0, "timestamp": "2025-01-01T00:00:00Z"},
+            {"lat": 60.0, "lon": 25.0, "timestamp": "2025-01-01T01:00:00Z"},
+        ]
+        # Extrapolate 30 min into the future
+        result = extrapolate_track_to_epoch(track, "2025-01-01T01:30:00Z")
+        assert result is not None
+        assert abs(result["lat"] - 60.0) < 1e-6
+        assert abs(result["lon"] - 25.0) < 1e-6
+        assert result["timestamp"] == "2025-01-01T01:30:00Z"
+
+    def test_extrapolate_track_needs_two_points(self) -> None:
+        track = [{"lat": 60.0, "lon": 25.0, "timestamp": "2025-01-01T00:00:00Z"}]
+        result = extrapolate_track_to_epoch(track, "2025-01-01T01:00:00Z")
+        assert result is None
