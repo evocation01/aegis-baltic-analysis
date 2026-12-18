@@ -7,6 +7,9 @@ dependencies = [
   "core",
   "duckdb>=1.2.0,<2.0.0",
   "httpx>=0.28.0,<0.29.0",
+  "shapely>=2.0.0,<3.0.0",
+  "pyproj>=3.6.0,<4.0.0",
+  "geopandas>=1.0.0,<2.0.0",
 ]
 
 [build-system]
