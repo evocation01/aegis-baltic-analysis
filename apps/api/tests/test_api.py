@@ -23,9 +23,7 @@ def test_root_endpoint() -> None:
 def test_health_endpoint() -> None:
     """Test GET /health returns status ok."""
     from api.main import app
-    from api.routers.health import router as health_router
 
-    app.include_router(health_router)
     client = TestClient(app)
     response = client.get("/health")
     assert response.status_code == 200
@@ -35,9 +33,7 @@ def test_health_endpoint() -> None:
 def test_vessels_endpoint() -> None:
     """Test GET /vessels returns synthetic vessel records."""
     from api.main import app
-    from api.routers.vessels import router as vessels_router
 
-    app.include_router(vessels_router)
     client = TestClient(app)
     response = client.get("/vessels")
     assert response.status_code == 200
@@ -55,20 +51,21 @@ def test_openapi_json_export() -> None:
 
     with tempfile.TemporaryDirectory() as tmp_dir:
         output_path = Path(tmp_dir) / "openapi_test.json"
-        app.openapi(path=str(output_path))
+        schema = app.openapi()
+        output_path.write_text(json.dumps(schema), encoding="utf-8")
         text = output_path.read_text(encoding="utf-8")
-        schema = json.loads(text)
-        assert "openapi" in schema
-        assert "info" in schema
-        assert "paths" in schema
+        loaded = json.loads(text)
+        assert "openapi" in loaded
+        assert "info" in loaded
+        assert "paths" in loaded
 
 
 def test_app_has_routers() -> None:
     """Test that the FastAPI app has health and vessels routers included."""
     from api.main import app
 
-    # Check routers exist
-    assert len(app.routers) > 0
+    # Check routes exist on the app's router
+    assert len(app.router.routes) > 0
 
 
 def test_app_has_correct_title() -> None:

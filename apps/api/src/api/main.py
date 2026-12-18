@@ -9,7 +9,12 @@ from pathlib import Path
 
 from fastapi import FastAPI
 
+from api.routers.alerts import router as alerts_router
+from api.routers.cables import router as cables_router
 from api.routers.health import router as health_router
+from api.routers.ownership import router as ownership_router
+from api.routers.sar import router as sar_router
+from api.routers.tracks import router as tracks_router
 from api.routers.vessels import router as vessels_router
 
 app = FastAPI(
@@ -20,6 +25,11 @@ app = FastAPI(
 
 app.include_router(health_router)
 app.include_router(vessels_router)
+app.include_router(alerts_router)
+app.include_router(cables_router)
+app.include_router(tracks_router)
+app.include_router(sar_router)
+app.include_router(ownership_router)
 
 
 @app.get("/")
