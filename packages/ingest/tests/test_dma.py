@@ -91,6 +91,7 @@ def test_detect_dialect_unknown_raises() -> None:
 _real_data_dir = Path("data/raw/dma")
 
 
+@pytest.mark.slow
 def test_ingest_real_september_data(tmp_path: Path) -> None:
     """Full ingest pipeline on a real DMA September 2025 CSV file."""
     csv_path = _real_data_dir / "aisdk-2025-09-01.csv"
@@ -112,6 +113,7 @@ def test_ingest_real_september_data(tmp_path: Path) -> None:
     AISPingSchema.validate(df, lazy=True)
 
 
+@pytest.mark.slow
 def test_ingest_real_data_passes_schema_validation(tmp_path: Path) -> None:
     """Verify that real DMA data ingest produces schema-valid Parquet."""
     csv_path = _real_data_dir / "aisdk-2025-09-01.csv"
@@ -128,6 +130,7 @@ def test_ingest_real_data_passes_schema_validation(tmp_path: Path) -> None:
     AISPingSchema.validate(df, lazy=True)
 
 
+@pytest.mark.slow
 def test_ingest_multiple_real_files(tmp_path: Path) -> None:
     """Ingest multiple real DMA CSV files and verify each passes validation."""
     csv_files = sorted(_real_data_dir.glob("aisdk-2025-09-*.csv"))
