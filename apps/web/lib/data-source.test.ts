@@ -1,0 +1,240 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
+
+const { fakeDb } = vi.hoisted(() => ({
+  fakeDb: {
+    exec: vi.fn(async (): Promise<void> => {}),
+    query: vi.fn(async (): Promise<unknown[]> => []),
+    open: vi.fn(async (): Promise<void> => {}),
+    close: vi.fn(async (): Promise<void> => {}),
+  },
+}))
+
+const { getWasmBundle, manualInstall, createAsyncWorkerDB } = vi.hoisted(() => ({
+  getWasmBundle: vi.fn(async (): Promise<unknown> => ({})),
+  manualInstall: vi.fn(async (): Promise<void> => {}),
+  createAsyncWorkerDB: vi.fn(async (): Promise<typeof fakeDb> => fakeDb),
+}))
+
+vi.mock("@duckdb/duckdb-wasm", () => ({
+  getWasmBundle,
+  manualInstall,
+  createAsyncWorkerDB,
+}))
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  vi.stubEnv("NEXT_PUBLIC_API_URL", "")
+  globalThis.Worker = class {
+    terminate = vi.fn()
+  } as unknown as typeof Worker
+  globalThis.indexedDB = {} as unknown as IDBFactory
+  globalThis.WebAssembly = {
+    validate: vi.fn(() => true),
+  } as unknown as typeof WebAssembly
+  globalThis.fetch = vi.fn()
+})
+
+afterEach(() => {
+  globalThis.Worker = undefined as unknown as typeof Worker
+  globalThis.indexedDB = undefined as unknown as IDBFactory
+  globalThis.WebAssembly = undefined as unknown as typeof WebAssembly
+  vi.restoreAllMocks()
+  vi.unstubAllEnvs()
+})
+
+describe("UnifiedDataProvider duckdb-wasm mode", () => {
+  it("defaults to duckdb-wasm mode", async () => {
+    const { UnifiedDataProvider } = await import("./data-source")
+    const provider = new UnifiedDataProvider()
+    expect(provider.mode).toBe("duckdb-wasm")
+  })
+
+  it("getTracks queries tracks.parquet", async () => {
+    const { UnifiedDataProvider } = await import("./data-source")
+    fakeDb.query.mockResolvedValue([
+      { timestamp: "2025-09-01T00:00:00Z", lat: 55.7, lon: 25.3, sog: 12.5, cog: 45.0, mmsi: 111111111 },
+    ])
+    const provider = new UnifiedDataProvider()
+    const tracks = await provider.getTracks()
+    expect(tracks).toHaveLength(1)
+    expect(tracks[0].mmsi).toBe(111111111)
+    // @ts-expect-error test mock type narrowing
+    const sql = fakeDb.query.mock.calls[0]?.[0] ?? ""
+    expect(sql).toContain("read_parquet('/data/tracks.parquet')")
+  })
+
+  it("getTracks called twice reuses same DuckDB worker instance", async () => {
+    const { UnifiedDataProvider } = await import("./data-source")
+    fakeDb.query.mockResolvedValue([
+      { timestamp: "2025-09-01T00:00:00Z", lat: 55.7, lon: 25.3, sog: 12.5, cog: 45.0, mmsi: 111111111 },
+    ])
+    const provider = new UnifiedDataProvider()
+    await provider.getTracks()
+    const firstCallCount = fakeDb.query.mock.calls.length
+    await provider.getTracks()
+    expect(fakeDb.query.mock.calls.length).toBe(firstCallCount + 1)
+  })
+
+  it("getAlerts queries alerts.parquet", async () => {
+    const { UnifiedDataProvider } = await import("./data-source")
+    fakeDb.query.mockResolvedValue([
+      { id: "alert-1", type: "cable_proximity", start_date: "2025-01-01T00:00:00Z", end_date: "2025-12-31T23:59:59Z" },
+    ])
+    const provider = new UnifiedDataProvider()
+    const alerts = await provider.getAlerts()
+    expect(alerts).toHaveLength(1)
+    expect(alerts[0].type).toBe("cable_proximity")
+    // @ts-expect-error test mock type narrowing
+    const sql = fakeDb.query.mock.calls[0]?.[0] ?? ""
+    expect(sql).toContain("read_parquet('/data/alerts.parquet')")
+  })
+
+  it("getCables queries cables.parquet", async () => {
+    const { UnifiedDataProvider } = await import("./data-source")
+    fakeDb.query.mockResolvedValue([
+      { id: "cable-1", name: "Baltic Cable", kind: "telecom" },
+    ])
+    const provider = new UnifiedDataProvider()
+    const cables = await provider.getCables()
+    expect(cables).toHaveLength(1)
+    expect(cables[0].kind).toBe("telecom")
+    // @ts-expect-error test mock type narrowing
+    const sql = fakeDb.query.mock.calls[0]?.[0] ?? ""
+    expect(sql).toContain("read_parquet('/data/cables.parquet')")
+  })
+
+  it("getOwnership filters by imo when provided", async () => {
+    const { UnifiedDataProvider } = await import("./data-source")
+    fakeDb.query.mockResolvedValue([
+      { imo: "9001234", owner_lei: "549300ABCDEF123456" },
+    ])
+    const provider = new UnifiedDataProvider()
+    const ownership = await provider.getOwnership("9001234")
+    expect(ownership).toHaveLength(1)
+    expect(ownership[0].imo).toBe("9001234")
+    // @ts-expect-error test mock type narrowing
+    const sql = fakeDb.query.mock.calls[0]?.[0] ?? ""
+    expect(sql).toContain("read_parquet('/data/ownership.json')")
+    expect(sql).toContain("WHERE imo = '9001234'")
+  })
+
+  it("getOwnership without imo returns all records", async () => {
+    const { UnifiedDataProvider } = await import("./data-source")
+    fakeDb.query.mockResolvedValue([
+      { imo: "9001234", owner_lei: "549300ABCDEF123456" },
+    ])
+    const provider = new UnifiedDataProvider()
+    const ownership = await provider.getOwnership()
+    expect(ownership).toHaveLength(1)
+    // @ts-expect-error test mock type narrowing
+    const sql = fakeDb.query.mock.calls[0]?.[0] ?? ""
+    expect(sql).toContain("read_parquet('/data/ownership.json')")
+    expect(sql).not.toContain("WHERE imo =")
+  })
+
+  it("getSarChips queries sar_chips directory", async () => {
+    const { UnifiedDataProvider } = await import("./data-source")
+    fakeDb.query.mockResolvedValue([
+      {
+        chip_id: "chip_25.300_55.700",
+        lon: 25.3,
+        lat: 55.7,
+        dt: "VV",
+        crs: "EPSG:4326",
+        chip_size: 256,
+        backscatter_db: 10.5,
+      },
+    ])
+    const provider = new UnifiedDataProvider()
+    const chips = await provider.getSarChips()
+    expect(chips).toHaveLength(1)
+    expect(chips[0].dt).toBe("VV")
+    // @ts-expect-error test mock type narrowing
+    const sql = fakeDb.query.mock.calls[0]?.[0] ?? ""
+    expect(sql).toContain("read_parquet('/data/sar_chips/*.json')")
+  })
+})
+
+describe("UnifiedDataProvider api-client mode", () => {
+  beforeEach(() => {
+    vi.stubEnv("NEXT_PUBLIC_API_URL", "http://localhost:8000")
+    vi.resetModules()
+  })
+
+  it("getTracks uses fetch with API base URL", async () => {
+    const fetchMock = globalThis.fetch as unknown as ReturnType<typeof vi.fn>
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      json: async () => [
+        { timestamp: "2025-09-01T00:00:00Z", lat: 55.7, lon: 25.3, sog: 12.5, cog: 45.0, mmsi: 111111111 },
+      ],
+    } as Response)
+
+    const { UnifiedDataProvider } = await import("./data-source")
+    const provider = new UnifiedDataProvider()
+    expect(provider.mode).toBe("api-client")
+    const tracks = await provider.getTracks()
+    expect(tracks).toHaveLength(1)
+    expect(fetchMock).toHaveBeenCalledWith("http://localhost:8000/vessels")
+  })
+
+  it("getAlerts uses fetch with API base URL", async () => {
+    const fetchMock = globalThis.fetch as unknown as ReturnType<typeof vi.fn>
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      json: async () => [
+        { id: "alert-1", type: "cable_proximity", start_date: "2025-01-01T00:00:00Z", end_date: "2025-12-31T23:59:59Z" },
+      ],
+    } as Response)
+
+    const { UnifiedDataProvider } = await import("./data-source")
+    const provider = new UnifiedDataProvider()
+    const alerts = await provider.getAlerts()
+    expect(alerts).toHaveLength(1)
+    expect(alerts[0].type).toBe("cable_proximity")
+    expect(fetchMock).toHaveBeenCalledWith("http://localhost:8000/alerts")
+  })
+
+  it("getCables uses fetch with API base URL", async () => {
+    const fetchMock = globalThis.fetch as unknown as ReturnType<typeof vi.fn>
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      json: async () => [{ id: "cable-1", name: "Baltic Cable", kind: "telecom" }],
+    } as Response)
+
+    const { UnifiedDataProvider } = await import("./data-source")
+    const provider = new UnifiedDataProvider()
+    const cables = await provider.getCables()
+    expect(cables).toHaveLength(1)
+    expect(cables[0].kind).toBe("telecom")
+    expect(fetchMock).toHaveBeenCalledWith("http://localhost:8000/cables")
+  })
+
+  it("getOwnership uses fetch with API base URL", async () => {
+    const fetchMock = globalThis.fetch as unknown as ReturnType<typeof vi.fn>
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      json: async () => [{ imo: "9001234", owner_lei: "549300ABCDEF123456" }],
+    } as Response)
+
+    const { UnifiedDataProvider } = await import("./data-source")
+    const provider = new UnifiedDataProvider()
+    const ownership = await provider.getOwnership("9001234")
+    expect(ownership).toHaveLength(1)
+    expect(fetchMock).toHaveBeenCalledWith("http://localhost:8000/ownership/9001234")
+  })
+
+  it("getOwnership without imo uses ownership base URL", async () => {
+    const fetchMock = globalThis.fetch as unknown as ReturnType<typeof vi.fn>
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      json: async () => [{ imo: "9001234", owner_lei: "549300ABCDEF123456" }],
+    } as Response)
+
+    const { UnifiedDataProvider } = await import("./data-source")
+    const provider = new UnifiedDataProvider()
+    const ownership = await provider.getOwnership()
+    expect(ownership).toHaveLength(1)
+    expect(fetchMock).toHaveBeenCalledWith("http://localhost:8000/ownership")
+  })
+})
