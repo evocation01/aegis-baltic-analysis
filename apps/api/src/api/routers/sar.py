@@ -1,5 +1,6 @@
 """SAR events router with synthetic dark vessel and detection data."""
-from fastapi import APIRouter
+
+from fastapi import APIRouter, HTTPException
 
 router = APIRouter()
 

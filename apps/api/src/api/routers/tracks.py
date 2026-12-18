@@ -1,4 +1,5 @@
 """Tracks router with synthetic trajectory data."""
+
 from fastapi import APIRouter, HTTPException
 
 router = APIRouter()
