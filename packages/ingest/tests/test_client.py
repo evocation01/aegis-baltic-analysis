@@ -36,6 +36,21 @@ async def test_rate_limiter_initial_burst() -> None:
     assert limiter._tokens < 0.01
 
 
+@pytest.mark.asyncio
+async def test_rate_limiter_acquire_wait_path() -> None:
+    """Test RateLimiter.acquire enters wait path when tokens < 1."""
+    limiter = RateLimiter(rate=1.0, burst=1)
+    await limiter.acquire()
+    # Second acquire should trigger wait path (tokens = 0.0 < 1.0)
+    import time as _time
+
+    start = _time.monotonic()
+    await limiter.acquire()
+    elapsed = _time.monotonic() - start
+    # Should have waited at least some time (rate=1.0, tokens=0 → wait=1.0s)
+    assert elapsed >= 0.5  # minimum half-second due to jitter/timing
+
+
 # =================== IngestClient context manager tests ===================
 
 
