@@ -117,14 +117,31 @@ ignore = [
 [tool.ruff.lint.per-file-ignores]
 # Tests do not require docstrings or access to internals for mocking
 "packages/*/tests/*" = [
+  "D102",
   "D103",
   "SLF001",
   "PLC0415",
+  "S106",     # Hardcoded dummy credentials in synthetic test fixtures
+  "NPY002",   # Legacy np.random used in synthetic fixtures (not seeded research code)
+  "N806",     # Uppercase T for jaxtyping-style shape annotations in tests
 ]
 "apps/api/tests/*" = [
   "D103",
   "SLF001",
   "PLC0415",
+]
+# CDSE client: config default URLs are public endpoints, md5 is used for
+# download integrity verification only (not a security boundary), and the
+# __aexit__ signature keeps Any-free annotations per the async client pattern.
+"packages/ingest/src/ingest/cdse_sar.py" = [
+  "S105",     # token_url default is a public OAuth endpoint, not a secret
+  "S324",     # md5 used for file integrity checksums, not security
+  "TRY300",   # Retry loop pattern; statement placement is intentional
+]
+# STS/blackout detection: complexity is inherent to multi-signal heuristics
+"packages/ml/src/ml/behaviors.py" = [
+  "C901",     # detect_sts_rendezvous/detect_blackout are multi-signal detectors
+  "ARG001",   # h3_resolution reserved for future spatial partitioning
 ]
 
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
