@@ -8,6 +8,9 @@ license = { text = "MIT" }
 authors = [{ name = "Aegis Baltic Analysis" }]
 dependencies = [
     "pyarrow>=26.0.1",
+    "pyproj>=3.8.0",
+    "rasterio>=1.5.2",
+    "shapely>=2.2.0",
 ]
 
 [tool.uv.workspace]
