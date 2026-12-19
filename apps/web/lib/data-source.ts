@@ -20,10 +20,13 @@ export interface CableRecord {
   id: string
   name: string
   kind: string
+  lon: number
+  lat: number
 }
 
 export interface OwnershipRecord {
   imo: string
+  name: string
   owner_lei: string
 }
 
