@@ -1,0 +1,23 @@
+[
+  {
+    "imo": "9074374",
+    "name": "Vessel A",
+    "owner_lei": "LEI001",
+    "parent_lei": null,
+    "level": 0
+  },
+  {
+    "imo": "9074375",
+    "name": "Vessel B",
+    "owner_lei": "LEI002",
+    "parent_lei": "LEI001",
+    "level": 1
+  },
+  {
+    "imo": "9074376",
+    "name": "Vessel C",
+    "owner_lei": "LEI003",
+    "parent_lei": "LEI002",
+    "level": 2
+  }
+]

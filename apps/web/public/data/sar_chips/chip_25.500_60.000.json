@@ -1,0 +1,1 @@
+{"chip_id": "chip_25.500_60.000", "lon": 25.5, "lat": 60.0, "min_lon": -30.0, "max_lon": 81.0, "min_lat": 4.5, "max_lat": 115.5, "dt": "VV", "crs": "EPSG:4326", "chip_size": 256, "backscatter_db": 9.0}
