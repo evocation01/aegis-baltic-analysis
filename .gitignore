@@ -44,8 +44,8 @@ build/
 .vercel
 
 # Playwright
-frontend/playwright-report/
-frontend/test-results/
+apps/web/playwright-report/
+apps/web/test-results/
 
 # TypeScript
 *.tsbuildinfo
