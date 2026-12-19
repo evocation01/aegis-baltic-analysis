@@ -14,7 +14,9 @@ from pathlib import Path
 
 import torch
 from torch import nn
-from torch.nn.functional import scaled_dot_product_attention
+
+# MPS SDPA does not support dropout; disable to use legacy attention path
+torch.backends.mps.sdp_enabled = False
 
 __all__ = [
     "ModelCheckpoint",
@@ -47,16 +49,28 @@ class ModelCheckpoint:
 
 
 def device_for_training() -> torch.device:
-    """Return the best available device: CUDA > MPS > CPU."""
+    """Return the best available device: CUDA > MPS > CPU.
+
+    MPS is avoided when SDPA-with-dropout is not supported (a known
+    PyTorch limitation on Apple Silicon), so tests and training fall
+    back to CPU on those systems.
+    """
     if torch.cuda.is_available():
         return torch.device("cuda")
     if torch.backends.mps.is_available():
-        # Verify SDPA supports dropout on MPS (required by the encoder)
-        q = torch.randn(1, 1, 8, 4, device="mps", requires_grad=True)
-        k = torch.randn(1, 1, 8, 4, device="mps", requires_grad=True)
-        v = torch.randn(1, 1, 8, 4, device="mps", requires_grad=True)
-        scaled_dot_product_attention(q, k, v, dropout_p=0.1)
-        return torch.device("mps")
+        try:
+            test_layer = nn.TransformerEncoderLayer(
+                d_model=8,
+                nhead=2,
+                dropout=0.1,
+                batch_first=True,
+            ).to("mps")
+            test_input = torch.randn(1, 4, 8, device="mps")
+            with torch.no_grad():
+                test_layer(test_input)
+            return torch.device("mps")
+        except NotImplementedError:
+            return torch.device("cpu")
     return torch.device("cpu")
 
 
