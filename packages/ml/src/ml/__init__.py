@@ -7,6 +7,7 @@ GeoTrackNet-style NFA detectors, behavioral heuristics, SAR CFAR detection,
 and composite risk fusion.
 """
 
+from .adversarial import quantify_degradation, run_adversarial_robustness_test
 from .behaviors import (
     AnchorDragConfig,
     BehaviorHit,
@@ -17,6 +18,7 @@ from .behaviors import (
     detect_blackout,
     detect_sts_rendezvous,
 )
+from .benchmark import BenchmarkResult, Tier
 from .evaluation import EvalConfig, EvaluationHarness, LeakDetector
 from .exporter import ExportOptions, ParquetExporter
 from .features import FeatureLoader, LazyFeatureConfig, LazyScanError
@@ -72,6 +74,7 @@ __all__ = [
     "BalticBounds",
     "BaseModel",
     "BehaviorHit",
+    "BenchmarkResult",
     "BlackoutConfig",
     "CFARConfig",
     "CFARDetection",
@@ -99,6 +102,7 @@ __all__ = [
     "RiskProvenance",
     "SARCFARDetector",
     "STSConfig",
+    "Tier",
     "TrainingConfig",
     "TrainingLoop",
     "TrainsTransformer",
@@ -120,4 +124,6 @@ __all__ = [
     "fuse_behavior_hits",
     "identify_dark_vessels",
     "level_for_score",
+    "quantify_degradation",
+    "run_adversarial_robustness_test",
 ]
