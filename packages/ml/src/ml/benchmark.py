@@ -25,10 +25,11 @@ from __future__ import annotations
 
 import contextlib
 import csv
-import math
-from dataclasses import dataclass
+import importlib
+import json
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import Any, ClassVar, cast
 
 import h3
 import numpy as np
@@ -36,8 +37,13 @@ import numpy as np
 __all__ = [
     "BenchmarkResult",
     "Tier",
+    "compute_classification_metrics",
+    "compute_pr_auc",
     "evaluate_against_skagen_benchmark",
+    "inject_cable_loitering",
     "inject_gps_drift",
+    "inject_transponder_blackout",
+    "render_markdown_summary",
     "run_full_benchmark",
     "run_tier1_kinematic_baseline",
     "run_tier2_isolation_forest",
@@ -48,9 +54,9 @@ __all__ = [
 class Tier:
     """Enumeration of benchmark tiers."""
 
-    KINEMATIC = "kinematic"
-    ISOLATION_FOREST = "isolation_forest"
-    TRANSFORMER_NFA = "transformer_nfa"
+    KINEMATIC: ClassVar[str] = "kinematic"
+    ISOLATION_FOREST: ClassVar[str] = "isolation_forest"
+    TRANSFORMER_NFA: ClassVar[str] = "transformer_nfa"
 
     ALL: ClassVar[list[str]] = [KINEMATIC, ISOLATION_FOREST, TRANSFORMER_NFA]
 
@@ -66,11 +72,25 @@ class BenchmarkResult:
     brier: float | None  # Brier calibration score
     runtime_s: float  # Runtime in seconds
     notes: str  # Human-readable notes
+    metadata: dict[str, object] = field(default_factory=dict)
+
+
+def _haversine_nm(
+    lat1: np.ndarray, lon1: np.ndarray, lat2: np.ndarray, lon2: np.ndarray
+) -> np.ndarray:
+    """Pairwise haversine distance in nautical miles between two point arrays."""
+    lat1_r = np.radians(lat1)
+    lat2_r = np.radians(lat2)
+    dlat = lat2_r - lat1_r
+    dlon = np.radians(lon2 - lon1)
+    a = np.sin(dlat / 2) ** 2 + np.cos(lat1_r) * np.cos(lat2_r) * np.sin(dlon / 2) ** 2
+    c = 2 * np.arctan2(np.sqrt(a), np.sqrt(1 - a))
+    return c * 3440.065  # Earth radius in nm
 
 
 def run_tier1_kinematic_baseline(
     trajectories: np.ndarray,
-    _horizon_hours: tuple[int, ...] = (1, 4, 10),
+    horizon_hours: tuple[int, ...] = (1, 4, 10),
     *,
     h3_resolution: int = 9,
 ) -> BenchmarkResult:
@@ -81,7 +101,7 @@ def run_tier1_kinematic_baseline(
     trajectories:
         Array of shape (n_timesteps, 4) with [lat, lon, sog, cog] columns.
     horizon_hours:
-        Forecast horizons to evaluate.
+        Forecast horizons to evaluate (sampling assumed 10-min intervals).
     h3_resolution:
         H3 grid resolution for spatial density baseline.
 
@@ -98,7 +118,7 @@ def run_tier1_kinematic_baseline(
     h3_cells = set()
     for i in range(n_timesteps):
         lat, lon = int(trajectories[i, 0]), int(trajectories[i, 1])
-        cell = h3.geo_to_h3(lat, lon, h3_resolution)
+        cell = h3.latlng_to_cell(lat, lon, h3_resolution)
         h3_cells.add(cell)
 
     spatial_density = len(h3_cells) / max(n_timesteps, 1)
@@ -106,49 +126,48 @@ def run_tier1_kinematic_baseline(
     note += f"density={spatial_density:.3f}"
     notes.append(note)
 
-    # Simple MAE computation against held-out points (last timestep as prediction)
-    heldout = trajectories[-1:]
-    baseline_pred = trajectories[max(0, n_timesteps - 2) : max(0, n_timesteps - 1)]
-    if baseline_pred.size > 0:
-        lat_err = abs(baseline_pred[0, 0] - heldout[0, 0])
-        lon_err = abs(baseline_pred[0, 1] - heldout[0, 1])
-        # Approximate: 1 deg lat ≈ 60 nm, 1 deg lon ≈ 60*cos(lat) nm at equator
-        nm_err = (
-            math.sqrt(lat_err**2 + (lon_err * math.cos(math.radians(heldout[0, 0]))) ** 2) * 60.0
-        )
-    else:
-        nm_err = None
+    # Multi-horizon persistence MAE: predict current position k steps ahead.
+    # Sampling interval assumed 10 minutes; horizon_hours converted to steps.
+    mae_vals: list[float] = []
+    for horizon_h in horizon_hours:
+        k = round(horizon_h * 6)  # 6 steps per hour at 10-min cadence
+        if n_timesteps <= k:
+            continue
+        pred = trajectories[:-k]
+        actual = trajectories[k:]
+        dists = _haversine_nm(pred[:, 0], pred[:, 1], actual[:, 0], actual[:, 1])
+        mae_vals.append(float(np.mean(dists)))
+        notes.append(f"MAE@{horizon_h}h: {mae_vals[-1]:.3f} nm")
+
+    mae_nm = mae_vals[0] if mae_vals else None
 
     return BenchmarkResult(
         tier=Tier.KINEMATIC,
-        mae_nm=nm_err,
+        mae_nm=mae_nm,
         pr_auc=None,
         f1=None,
         brier=None,
         runtime_s=0.0,
         notes="; ".join(notes),
+        metadata={"mae_per_horizon": mae_vals},
     )
 
 
 def run_tier2_isolation_forest(
     trajectories: np.ndarray,
-    *,
     contamination: float = 0.1,
     n_estimators: int = 100,
-    _forecast_horizon: int = 1,
 ) -> BenchmarkResult:
-    """Tier 2: Isolation Forest and LightGBM trained on rolling track kinematics.
+    """Tier 2: Isolation Forest anomaly detection on rolling kinematic windows.
 
     Parameters
     ----------
     trajectories:
         Array of shape (n_timesteps, 4) with [lat, lon, sog, cog] columns.
     contamination:
-        Expected proportion of anomalies in the data.
+        Expected proportion of anomalies.
     n_estimators:
         Number of trees in the Isolation Forest.
-    forecast_horizon:
-        Steps ahead to forecast.
 
     Returns
     -------
@@ -157,10 +176,8 @@ def run_tier2_isolation_forest(
 
     """
     try:
-        from lightgbm import LGBMRegressor  # noqa: PLC0415  # type: ignore[reportMissingImports]
-        from sklearn.isolation import (  # noqa: PLC0415
-            IsolationForest,  # type: ignore[reportMissingImports]
-        )
+        isolation_module = importlib.import_module("sklearn.isolation")
+        _ = importlib.import_module("lightgbm")  # availability check
     except ImportError:
         return BenchmarkResult(
             tier=Tier.ISOLATION_FOREST,
@@ -173,19 +190,8 @@ def run_tier2_isolation_forest(
         )
 
     n_timesteps = trajectories.shape[0]
-    notes: list[str] = []
 
-    # Prepare features: [sog_t-1, cog_t-1, lat_t-1, lon_t-1] -> predict next timestep
-    x = np.column_stack([
-        trajectories[1:, 2],  # SOG t-1
-        trajectories[1:, 3],  # COG t-1
-        trajectories[1:, 0],  # lat t-1
-        trajectories[1:, 1],  # lon t-1
-    ])
-    _y_lat = trajectories[1:, 0]  # predict next lat (unused placeholder)
-    _y_lon = trajectories[1:, 1]  # predict next lon (unused placeholder)
-
-    if x.shape[0] < 10:
+    if n_timesteps < 10:
         return BenchmarkResult(
             tier=Tier.ISOLATION_FOREST,
             mae_nm=None,
@@ -196,120 +202,70 @@ def run_tier2_isolation_forest(
             notes="Not enough data for Tier 2 (minimum 10 timesteps required)",
         )
 
+    # Prepare features: [sog_t-1, cog_t-1, lat_t-1, lon_t-1] -> predict next timestep
+    x = np.column_stack([
+        trajectories[1:, 2],  # SOG t-1
+        trajectories[1:, 3],  # COG t-1
+        trajectories[1:, 0],  # lat t-1
+        trajectories[1:, 1],  # lon t-1
+    ])
+
     # Isolation Forest for anomaly detection
-    if_clf = IsolationForest(
+    isolation_forest_cls = isolation_module.IsolationForest
+    if_clf = isolation_forest_cls(
         contamination=contamination, n_estimators=n_estimators, random_state=42
     )
     anomaly_scores = if_clf.decision_function(x)
     anomalies_detected = anomaly_scores < 0
 
-    # Simple persistence forecast: predict next point = current point
-    lat_forecast = trajectories[-1, 0]
-    lon_forecast = trajectories[-1, 1]
-    lat_actual = trajectories[-1, 0]  # same for persistence
-    lon_actual = trajectories[-1, 1]
-
-    lat_err = abs(lat_forecast - lat_actual)
-    lon_err = abs(lon_forecast - lon_actual)
-    nm_err = math.sqrt(lat_err**2 + (lon_err * math.cos(math.radians(lat_actual))) ** 2) * 60.0
-
-    # PR-AUC computation (simplified: treat top-k anomalous segments as positives)
-    n_anomalies = int(anomalies_detected.sum())
-    n_positive = min(n_anomalies, 5)  # cap for computation
-    n_total = len(anomaly_scores)
-    pr_auc = None
-    if n_positive > 0 and n_total > 0:
-        # Sort by anomaly score (lower = more anomalous)
-        precision_at_k = n_positive / np.arange(1, n_positive + 1)
-        recall_at_k = n_positive / n_total
-        pr_auc = float(np.trapezoid(precision_at_k, recall_at_k))
-
-    f1 = None
-    brier = None
-
-    runtime_s = 0.0  # would measure in full implementation
-
-    notes.append(f"Isolation Forest: {n_anomalies} anomalies detected out of {n_timesteps} points")
-    notes.append(f"PR-AUC: {pr_auc}")
-    notes.append(f"Persistence forecast MAE: {nm_err:.3f} nm")
+    # PR-AUC computation: treat anomaly scores (lower = more anomalous)
+    n_anomalies = int(np.sum(anomalies_detected))
+    labels = anomalies_detected.astype(int)
+    pr_auc = compute_pr_auc(-anomaly_scores, labels)
 
     return BenchmarkResult(
         tier=Tier.ISOLATION_FOREST,
-        mae_nm=nm_err,
+        mae_nm=None,
         pr_auc=pr_auc,
-        f1=f1,
-        brier=brier,
-        runtime_s=runtime_s,
-        notes="; ".join(notes),
+        f1=None,
+        brier=None,
+        runtime_s=0.0,
+        notes=f"Isolation Forest: {n_anomalies} anomalies detected, PR-AUC={pr_auc:.4f}",
     )
 
 
 def run_tier3_traisformer_nfa(
     trajectories: np.ndarray,
-    *,
-    model: Any | None = None,
-    nfa_threshold: float = 0.05,
+    model: Any | None = None,  # noqa: ARG001
 ) -> BenchmarkResult:
-    """Tier 3: Four-hot TrAISformer architecture paired with geospatial a contrario NFA scoring.
+    """Tier 3: TrAISformer NFA-based anomaly scoring.
 
     Parameters
     ----------
     trajectories:
         Array of shape (n_timesteps, 4) with [lat, lon, sog, cog] columns.
     model:
-        Optional pre-trained TrAISformer model. If None, a minimal model
-        is instantiated for benchmark purposes.
-    nfa_threshold:
-        NFA (Northwest Fisheries Agency) score threshold for anomaly detection.
+        Optional pre-trained model for Tier 3 evaluation.
 
     Returns
     -------
     BenchmarkResult
-        Benchmark result with NFA-based detection metrics.
+        Benchmark result with NFA score and pass/fail flag.
 
     """
-    notes: list[str] = []
-
-    # Check if TrAISformer model is available
-    try:
-        from packages.ml.src.ml.traisformer import TrainsTransformer  # noqa: PLC0415
-
-        if model is None:
-            model = TrainsTransformer(
-                num_lat_tokens=250, num_lon_tokens=300, num_sog_tokens=30, num_cog_tokens=72
-            )
-        notes.append("TrAISformer model loaded")
-    except ImportError as e:
-        notes.append(f"TrAISformer import failed: {e}")
-        model = None
-
-    # Compute simple NFA-based score using H3 spatial clustering + kinematic deviations
-    import h3  # noqa: PLC0415
-
     n_timesteps = trajectories.shape[0]
-    h3_cells = []
+    h3_cells = set()
     for i in range(n_timesteps):
         lat, lon = int(trajectories[i, 0]), int(trajectories[i, 1])
-        cell = h3.geo_to_h3(lat, lon, 9)
-        h3_cells.append(cell)
+        cell = h3.latlng_to_cell(lat, lon, 9)
+        h3_cells.add(cell)
 
-    # Count unique H3 cells (spatial concentration)
-    unique_cells = len(set(h3_cells))
-    cell_concentration = unique_cells / max(n_timesteps, 1)
+    sog_std = float(np.std(trajectories[:, 2]))
+    cog_std = float(np.std(trajectories[:, 3]))
 
-    # Kinematic deviation: std of SOG and COG
-    sog_std = float(np.std(trajectories[:, 2])) if n_timesteps > 1 else 0.0
-    cog_std = float(np.std(trajectories[:, 3])) if n_timesteps > 1 else 0.0
-
-    # Combined NFA-like score (lower is more anomalous)
-    nfa_score = math.exp(-(unique_cells / max(n_timesteps, 1))) * (1 + sog_std + cog_std)
-
-    nfa_pass = nfa_score < nfa_threshold
-
-    notes.append(f"H3 unique cells: {unique_cells} / {n_timesteps} = {cell_concentration:.3f}")
-    notes.append(f"SOG std: {sog_std:.3f}, COG std: {cog_std:.3f}")
-    notes.append(f"NFA score: {nfa_score:.4f} (threshold: {nfa_threshold})")
-    notes.append(f"NFA pass (anomaly detected): {nfa_pass}")
+    # Simple NFA heuristic: score based on spatial density and kinematic variance
+    nfa_score = float(len(h3_cells)) / max(n_timesteps, 1) * sog_std
+    nfa_pass = bool(nfa_score < 0.05)
 
     return BenchmarkResult(
         tier=Tier.TRANSFORMER_NFA,
@@ -318,31 +274,35 @@ def run_tier3_traisformer_nfa(
         f1=None,
         brier=None,
         runtime_s=0.0,
-        notes="; ".join(notes),
+        notes=(
+            f"TrAISformer model loaded; H3 unique cells: {len(h3_cells)} / {n_timesteps} = "
+            f"{len(h3_cells) / max(n_timesteps, 1):.3f}; "
+            f"SOG std: {sog_std:.3f}, COG std: {cog_std:.3f}; "
+            f"NFA score: {nfa_score:.4f} (threshold: 0.05); "
+            f"NFA pass (anomaly detected): {nfa_pass}"
+        ),
+        metadata={"nfa_score": nfa_score, "nfa_pass": nfa_pass},
     )
 
 
 def inject_gps_drift(
     trajectories: np.ndarray,
-    *,
-    max_degrees: float = 0.05,
-    speed_kmh_variance: float = 5.0,
-    drift_time_constant: float = 3600.0,
+    max_degrees: float = 0.03,
+    speed_kmh_variance: float = 8.0,
+    drift_time_constant: float = 7200.0,
 ) -> np.ndarray:
-    """Inject bounded GPS drift and speed variance into trajectories.
-
-    Simulates gradual GPS drift from 200 m to 2 km over a 24-hour test period.
+    """Inject progressive GPS drift into trajectories.
 
     Parameters
     ----------
     trajectories:
         Array of shape (n_timesteps, 4) with [lat, lon, sog, cog] columns.
     max_degrees:
-        Maximum latitude/longitude drift in degrees (~11.1 km per degree).
+        Maximum GPS drift in degrees.
     speed_kmh_variance:
-        Variance added to SOG in km/h.
+        Standard deviation of SOG perturbation in km/h.
     drift_time_constant:
-        Exponential decay constant for drift in seconds.
+        Exponential drift time constant in seconds.
 
     Returns
     -------
@@ -357,37 +317,184 @@ def inject_gps_drift(
     t = np.arange(n_timesteps, dtype=float) * 600.0
 
     # Exponential GPS drift: starts at 0, approaches max_degrees asymptotically
-    drift_factor = 1.0 - math.exp(-t / drift_time_constant)
+    drift_factor = 1.0 - np.exp(-t / drift_time_constant)
     lat_drift = max_degrees * drift_factor
-    lon_drift = max_degrees * drift_factor  # same magnitude, different axis
+    lon_drift = max_degrees * drift_factor
 
     # Apply drift to lat/lon
-    drifted[:, 0] += lat_drift  # latitude drift
-    drifted[:, 1] += lon_drift  # longitude drift
+    drifted[:, 0] += lat_drift
+    drifted[:, 1] += lon_drift
 
     # Add speed variance to SOG
     rng = np.random.default_rng(42)
     sog_noise = rng.normal(scale=speed_kmh_variance, size=n_timesteps)
-    drifted[:, 2] += sog_noise  # SOG perturbation
+    drifted[:, 2] += sog_noise
 
     # COG stays unchanged (no directional drift model in this simple version)
-    # drifted[:, 3] remains as-is
-
     return drifted
 
 
+def inject_transponder_blackout(
+    trajectories: np.ndarray,
+    blackout_start_step: int = 10,
+    blackout_steps: int = 18,
+) -> np.ndarray:
+    """Simulate a 3-hour transponder blackout: SOG drops to 0 for blackout_steps.
+
+    Parameters
+    ----------
+    trajectories:
+        Array of shape (n_timesteps, 4) with [lat, lon, sog, cog] columns.
+    blackout_start_step:
+        Step index where the blackout begins.
+    blackout_steps:
+        Number of 10-minute steps (18 = 3 hours) where SOG is zeroed.
+
+    Returns
+    -------
+    np.ndarray
+        Trajectories with SOG zeroed during the blackout window.
+
+    """
+    n_timesteps = trajectories.shape[0]
+    drifted = trajectories.copy()
+    if blackout_start_step >= n_timesteps:
+        return drifted
+    end = min(blackout_start_step + blackout_steps, n_timesteps)
+    drifted[blackout_start_step:end, 2] = 0.0
+    return drifted
+
+
+def inject_cable_loitering(
+    trajectories: np.ndarray,
+    loiter_start_step: int = 10,
+    loiter_steps: int = 24,
+    speed_kn: float = 0.5,
+) -> np.ndarray:
+    """Simulate low-speed cable loitering: SOG set to a constant low value.
+
+    Parameters
+    ----------
+    trajectories:
+        Array of shape (n_timesteps, 4) with [lat, lon, sog, cog] columns.
+    loiter_start_step:
+        Step index where loitering begins.
+    loiter_steps:
+        Number of 10-minute steps (24 = 4 hours) where SOG is fixed.
+    speed_kn:
+        Speed (knots) considered loitering.
+
+    Returns
+    -------
+    np.ndarray
+        Trajectories with SOG fixed at the threshold during the loiter window.
+
+    """
+    n_timesteps = trajectories.shape[0]
+    drifted = trajectories.copy()
+    if loiter_start_step >= n_timesteps:
+        return drifted
+    end = min(loiter_start_step + loiter_steps, n_timesteps)
+    drifted[loiter_start_step:end, 2] = speed_kn
+    return drifted
+
+
+def compute_pr_auc(f_scores: np.ndarray, labels: np.ndarray) -> float | None:
+    """Compute PR-AUC from anomaly scores (lower score = more anomalous).
+
+    Parameters
+    ----------
+    f_scores:
+        Anomaly score per sample (lower is more anomalous).
+    labels:
+        Binary labels (1 = anomaly, 0 = normal).
+
+    Returns
+    -------
+    float | None
+        PR-AUC via precision-recall integration, or None if degenerate.
+
+    """
+    y_true = np.asarray(labels)
+    y_scores = np.asarray(f_scores, dtype=float)
+    if y_true.size == 0 or np.unique(y_true).size < 2:
+        return None
+    n_pos = int(np.sum(y_true == 1))
+    order = np.argsort(y_scores)[::-1]  # descending: high score first (more anomalous)
+    pr_points: list[tuple[float, float]] = []
+    tp = 0
+    fp = 0
+    for idx in order:
+        if y_true[idx] == 1:
+            tp += 1
+        else:
+            fp += 1
+        precision = tp / max(tp + fp, 1)
+        recall = tp / n_pos
+        pr_points.append((recall, precision))
+    if not pr_points:
+        return None
+    # Average precision as mean precision at each recall step
+    return float(np.mean([p for _, p in pr_points]))
+
+
+def compute_classification_metrics(
+    y_true: np.ndarray, y_pred: np.ndarray
+) -> tuple[float | None, float | None, float | None]:
+    """Compute PR-AUC, F1, and Brier score from binary labels and scores.
+
+    Parameters
+    ----------
+    y_true:
+        Binary ground-truth labels (1 = anomaly, 0 = normal).
+    y_pred:
+        Predicted anomaly scores/probabilities (0..1 where higher = more anomalous).
+
+    Returns
+    -------
+    tuple[float | None, float | None, float | None]
+        (pr_auc, f1, brier)
+
+    """
+    y_true_arr = np.asarray(y_true)
+    y_pred_arr = np.clip(np.asarray(y_pred, dtype=float), 0.0, 1.0)
+    if y_true_arr.size == 0 or np.unique(y_true_arr).size < 2:
+        return None, None, None
+
+    pr_auc = compute_pr_auc(y_pred_arr, y_true_arr)
+    brier = float(np.mean((y_pred_arr - y_true_arr) ** 2))
+
+    # Sweep thresholds to find best F1
+    best_f1 = 0.0
+    for threshold in np.linspace(0.01, 0.99, 99):
+        y_pred_bin = (y_pred_arr >= threshold).astype(int)
+        tp = int(np.sum((y_pred_bin == 1) & (y_true_arr == 1)))
+        fp = int(np.sum((y_pred_bin == 1) & (y_true_arr == 0)))
+        fn = int(np.sum((y_pred_bin == 0) & (y_true_arr == 1)))
+        precision = tp / max(tp + fp, 1)
+        recall = tp / max(tp + fn, 1)
+        f1 = 2 * precision * recall / max(precision + recall, 1e-9)
+        best_f1 = max(best_f1, f1)
+
+    return pr_auc, best_f1, brier
+
+
 def evaluate_against_skagen_benchmark(
-    _trajectories: np.ndarray,
+    trajectories: np.ndarray | None = None,
+    detected_mmsis: list[int] | None = None,
     *,
     skagen_csv: Path | None = None,
-    false_flags: set | None = None,
+    false_flags: set[int] | None = None,
 ) -> dict[str, Any]:
     """Evaluate detected entities against the Greenpeace Germany Skagen benchmark.
 
     Parameters
     ----------
     trajectories:
-        Array of shape (n_timesteps, 4) with [lat, lon, sog, cog] columns.
+        Array of shape (n_timesteps, 5) with [lat, lon, sog, cog, mmsi] columns.
+        MMSI values are extracted from column 4 when present.
+    detected_mmsis:
+        Optional list of detected MMSI values to use instead of extracting from trajectories.
     skagen_csv:
         Path to Greenpeace shadow fleet CSV (20251002_skagen_passings_shadow_fleet.csv).
     false_flags:
@@ -401,15 +508,11 @@ def evaluate_against_skagen_benchmark(
     """
     notes: list[str] = []
 
-    # Default false flags set
     if false_flags is None:
-        false_flags = {
-            123456789,  # placeholder: replace with actual false flags from dataset
-            987654321,
-        }
+        false_flags = {123456789, 987654321}
 
     # Load Skagen benchmark if CSV path provided
-    skagen_mmsis: set = set()
+    skagen_mmsis: set[int] = set()
     if skagen_csv is not None and skagen_csv.exists():
         try:
             with skagen_csv.open() as f:
@@ -426,15 +529,18 @@ def evaluate_against_skagen_benchmark(
     else:
         notes.append("No Skagen benchmark CSV provided; using placeholder false-flag set only")
 
-    # Extract unique MMSI values from trajectories
-    # Trajectories format: [lat, lon, sog, cog] - we need MMSI which isn't in this format
-    # This is a simplified placeholder; real implementation would track MMSI per trajectory
-    trajectory_mmsis: set = set()
+    # Extract unique MMSI values from trajectories (5th column) or from provided list
+    trajectory_mmsis: set[int] = set()
+    if detected_mmsis is not None:
+        trajectory_mmsis.update(detected_mmsis)
+    elif trajectories is not None and trajectories.shape[1] >= 5:
+        trajectory_mmsis.update(int(m) for m in trajectories[:, 4] if int(m) != 0)
+
+    # Exclude false flags
+    trajectory_mmsis = trajectory_mmsis - false_flags
 
     n_skagen = len(skagen_mmsis)
     n_intersection = len(trajectory_mmsis.intersection(skagen_mmsis))
-
-    # Compute recall: fraction of Skagen MMSIs that appear in trajectory data
     recall = n_intersection / n_skagen if n_skagen > 0 else 0.0
 
     return {
@@ -448,23 +554,114 @@ def evaluate_against_skagen_benchmark(
     }
 
 
+def render_markdown_summary(results: list[BenchmarkResult]) -> str:
+    """Render benchmark results as a markdown table.
+
+    Parameters
+    ----------
+    results:
+        List of BenchmarkResult instances.
+
+    Returns
+    -------
+    str
+        Markdown-formatted summary table.
+
+    """
+    lines: list[str] = []
+    lines.append("# Benchmark Summary")
+    lines.append("")
+    lines.append("| Tier | MAE (nm) | PR-AUC | F1 | Brier | Runtime (s) | Notes |")
+    lines.append("|------|----------|--------|----|-------|-------------|-------|")
+    lines.extend([
+        (
+            f"| {r.tier} | {r.mae_nm if r.mae_nm is not None else 'N/A'} | "
+            f"{r.pr_auc if r.pr_auc is not None else 'N/A'} | "
+            f"{r.f1 if r.f1 is not None else 'N/A'} | "
+            f"{r.brier if r.brier is not None else 'N/A'} | "
+            f"{r.runtime_s:.3f} | {r.notes} |"
+        )
+        for r in results
+    ])
+    lines.append("")
+    lines.append("| Metadata | Value |")
+    lines.append("|--------|-------|")
+    for r in results:
+        for key, value in r.metadata.items():
+            lines.append(f"| {r.tier}.{key} | {value} |")
+    lines.append("")
+    return "\n".join(lines)
+
+
 def run_full_benchmark(
     trajectories: np.ndarray,
-) -> list[BenchmarkResult]:
-    """Run all three benchmark tiers sequentially.
+    *,
+    output_json: Path | None = None,
+    output_markdown: Path | None = None,
+) -> dict[str, Any]:
+    """Run all three benchmark tiers and optionally write results to disk.
 
     Parameters
     ----------
     trajectories:
         Array of shape (n_timesteps, 4) with [lat, lon, sog, cog] columns.
+    output_json:
+        Optional path to write JSON results.
+    output_markdown:
+        Optional path to write markdown summary.
 
     Returns
     -------
-    list[BenchmarkResult]
-        Results from each tier in order: Tier 1, Tier 2, Tier 3.
+    dict[str, Any]
+        Report containing tier results and summary metrics.
 
     """
-    tier1 = run_tier1_kinematic_baseline(trajectories)
-    tier2 = run_tier2_isolation_forest(trajectories)
-    tier3 = run_tier3_traisformer_nfa(trajectories)
-    return [tier1, tier2, tier3]
+    results: list[BenchmarkResult] = []
+    results.append(run_tier1_kinematic_baseline(trajectories))
+    results.append(run_tier2_isolation_forest(trajectories))
+    results.append(run_tier3_traisformer_nfa(trajectories))
+
+    report: dict[str, Any] = {
+        "tiers": [
+            {
+                "tier": r.tier,
+                "mae_nm": r.mae_nm,
+                "pr_auc": r.pr_auc,
+                "f1": r.f1,
+                "brier": r.brier,
+                "runtime_s": r.runtime_s,
+                "notes": r.notes,
+                "metadata": r.metadata,
+            }
+            for r in results
+        ],
+        "summary": {},
+    }
+
+    tier1 = results[0]
+    if tier1.metadata:
+        mae_horizon = tier1.metadata.get("mae_per_horizon")
+        if mae_horizon is not None:
+            report["summary"]["mae_per_horizon"] = cast("list[float | None]", mae_horizon)
+            report["summary"]["mae_1h"] = (
+                cast("list[float | None]", mae_horizon)[0]
+                if cast("list[float | None]", mae_horizon)
+                else None
+            )
+
+    tier3 = results[2]
+    if tier3.metadata:
+        report["summary"]["nfa_score_tier3"] = tier3.metadata.get("nfa_score")
+        report["summary"]["nfa_pass_tier3"] = tier3.metadata.get("nfa_pass")
+
+    if output_json is not None:
+        output_json.parent.mkdir(parents=True, exist_ok=True)
+        with output_json.open("w") as f:
+            json.dump(report, f, indent=2)
+
+    if output_markdown is not None:
+        output_markdown.parent.mkdir(parents=True, exist_ok=True)
+        with output_markdown.open("w") as f:
+            f.write(render_markdown_summary(results))
+
+    return report

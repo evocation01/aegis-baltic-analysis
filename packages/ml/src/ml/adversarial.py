@@ -104,7 +104,7 @@ def quantify_degradation(
 
     Returns
     -------
-    dict[str, float]
+    Dict[str, float]
         Degradation percentages per metric (MAE increase, PR-AUC decrease, etc.).
 
     """
@@ -139,5 +139,25 @@ def quantify_degradation(
             degradation["pr_auc_decrease_pct"] = 0.0
     else:
         degradation["pr_auc_decrease_pct"] = 0.0
+
+    # Compare Tier 3 NFA score (lower score means more anomalous; degradation = score increases)
+    baseline_t3 = [r for r in baseline_results if r.tier == Tier.TRANSFORMER_NFA]
+    adv_t3 = [r for r in adversarial_results if r.tier == Tier.TRANSFORMER_NFA]
+
+    if baseline_t3 and adv_t3:
+        baseline_meta = baseline_t3[0].metadata
+        adv_meta = adv_t3[0].metadata
+        baseline_nfa_raw = baseline_meta.get("nfa_score", 0.0) if baseline_meta else 0.0
+        adv_nfa_raw = adv_meta.get("nfa_score", 0.0) if adv_meta else 0.0
+        baseline_nfa = float(baseline_nfa_raw)
+        adv_nfa = float(adv_nfa_raw)
+        if baseline_nfa > 0:
+            degradation["nfa_score_increase_pct"] = (
+                (adv_nfa - baseline_nfa) / baseline_nfa
+            ) * 100.0
+        else:
+            degradation["nfa_score_increase_pct"] = 0.0
+    else:
+        degradation["nfa_score_increase_pct"] = 0.0
 
     return degradation
