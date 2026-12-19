@@ -129,3 +129,11 @@ def test_model_exporter_to_onnx_custom_names(tmp_path: Path) -> None:
         output_names=["custom_output"],
     )
     assert output_path.exists()
+
+
+def test_model_checkpoint_best_checkpoint_none(tmp_path: Path) -> None:
+    """Test best_checkpoint returns None when no checkpoints saved."""
+    checkpoint = ModelCheckpoint(dirpath=str(tmp_path / "checkpoints"), monitor="val_loss")
+
+    best = checkpoint.best_checkpoint()
+    assert best is None

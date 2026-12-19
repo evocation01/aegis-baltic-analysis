@@ -158,16 +158,13 @@ class ParquetExporter:
             Output path.
 
         """
-        options: list[str] = ["FORMAT PARQUET"]
+        options: dict[str, str | list[str]] = {}
         if self._options.compression:
-            options.append(f"COMPRESSION {self._options.compression}")
+            options["compression"] = self._options.compression
         if partition_by:
-            cols = ", ".join(partition_by)
-            options.append(f"PARTITION_BY ({cols})")
+            options["partition_by"] = partition_by
 
-        option_str = ", ".join(options)
-        sql = f"COPY {relation} TO '{path}' ({option_str})"
-        relation.connection.execute(sql)
+        relation.to_parquet(str(path), **options)
         return Path(path)
 
 
