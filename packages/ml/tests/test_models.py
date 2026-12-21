@@ -63,6 +63,18 @@ def test_model_checkpoint_save_method(tmp_path: Path) -> None:
     assert path.exists()
 
 
+def test_model_checkpoint_save_no_step(tmp_path: Path) -> None:
+    """Test ModelCheckpoint.save without explicit step uses internal counter."""
+    checkpoint = ModelCheckpoint(dirpath=str(tmp_path / "checkpoints"))
+
+    model = torch.nn.Linear(10, 1)
+
+    path = checkpoint.save(model, metric=0.5)
+    assert path is not None
+    assert "step=000000" in str(path)
+    assert path.exists()
+
+
 def test_model_checkpoint_best_checkpoint(tmp_path: Path) -> None:
     """Test ModelCheckpoint tracks best checkpoint."""
     checkpoint = ModelCheckpoint(
@@ -106,7 +118,7 @@ def _onnx_available() -> bool:
 @pytest.mark.skipif(not _onnx_available(), reason="onnx not installed")
 def test_model_exporter_to_onnx(tmp_path: Path) -> None:
     """Test ModelExporter.to_onnx exports a model to ONNX."""
-    model = torch.nn.Linear(10, 1)
+    model = torch.nn.Linear(10, 1).eval()
     example_input = torch.randn(1, 10)
     output_path = tmp_path / "test.onnx"
 
@@ -117,7 +129,7 @@ def test_model_exporter_to_onnx(tmp_path: Path) -> None:
 @pytest.mark.skipif(not _onnx_available(), reason="onnx not installed")
 def test_model_exporter_to_onnx_custom_names(tmp_path: Path) -> None:
     """Test ModelExporter.to_onnx with custom input/output names."""
-    model = torch.nn.Linear(10, 1)
+    model = torch.nn.Linear(10, 1).eval()
     example_input = torch.randn(1, 10)
     output_path = tmp_path / "test_custom.onnx"
 

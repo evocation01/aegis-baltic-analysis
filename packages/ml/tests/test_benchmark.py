@@ -104,6 +104,25 @@ def test_tier1_kinematic_baseline_custom_horizons() -> None:
     assert len(result.metadata["mae_per_horizon"]) == 2
 
 
+def test_tier1_kinematic_baseline_small_trajectories() -> None:
+    """Test Tier 1 with trajectories shorter than horizon step count (line 135: `continue`)."""
+    np.random.seed(42)
+    # Only 5 timesteps, but horizon 10h = 60 steps at 10-min cadence
+    trajectories = np.column_stack([
+        np.full(5, 55.0),
+        np.full(5, 10.0),
+        np.full(5, 8.0),
+        np.full(5, 90.0),
+    ])
+
+    result = run_tier1_kinematic_baseline(trajectories)
+
+    assert isinstance(result, BenchmarkResult)
+    assert result.tier == Tier.KINEMATIC
+    # When n_timesteps <= k for all horizons, mae_nm should be None
+    assert result.mae_nm is None
+
+
 def test_tier2_isolation_forest_no_sklearn() -> None:
     """Test Tier 2 gracefully handles missing sklearn/lightgbm."""
     np.random.seed(42)
@@ -200,6 +219,28 @@ def test_inject_transponder_blackout() -> None:
     assert np.allclose(perturbed[:, 1], trajectories[:, 1])
 
 
+def test_inject_transponder_blackout_early_return() -> None:
+    """Test transponder blackout early return when blackout_start_step >= n_timesteps (line 362)."""
+    np.random.seed(42)
+    # Only 5 timesteps, blackout starts at step 10
+    trajectories = np.column_stack([
+        np.full(5, 55.0),
+        np.full(5, 10.0),
+        np.full(5, 8.0),
+        np.full(5, 90.0),
+    ])
+
+    perturbed = inject_transponder_blackout(
+        trajectories,
+        blackout_start_step=10,
+        blackout_steps=18,
+    )
+
+    assert perturbed.shape == trajectories.shape
+    # No modification when start_step >= n_timesteps
+    assert np.allclose(perturbed, trajectories)
+
+
 def test_inject_cable_loitering() -> None:
     """Test cable loitering injection."""
     np.random.seed(42)
@@ -229,6 +270,29 @@ def test_inject_cable_loitering() -> None:
     assert np.allclose(perturbed[:, 1], trajectories[:, 1])
 
 
+def test_inject_cable_loitering_early_return() -> None:
+    """Test cable loitering early return when loiter_start_step >= n_timesteps (line 396)."""
+    np.random.seed(42)
+    # Only 5 timesteps, loiter starts at step 10
+    trajectories = np.column_stack([
+        np.full(5, 55.0),
+        np.full(5, 10.0),
+        np.full(5, 8.0),
+        np.full(5, 90.0),
+    ])
+
+    perturbed = inject_cable_loitering(
+        trajectories,
+        loiter_start_step=10,
+        loiter_steps=24,
+        speed_kn=0.5,
+    )
+
+    assert perturbed.shape == trajectories.shape
+    # No modification when start_step >= n_timesteps
+    assert np.allclose(perturbed, trajectories)
+
+
 def test_compute_pr_auc_perfect() -> None:
     """Test PR-AUC with more anomalies than normals (better score)."""
     y_true = np.array([1, 1, 1, 1, 0, 0])
@@ -248,6 +312,33 @@ def test_compute_pr_auc_random() -> None:
     assert 0.0 <= pr_auc <= 1.0
 
 
+def test_compute_pr_auc_degenerate_single_class() -> None:
+    """Test PR-AUC returns None when only one class present (line 421)."""
+    y_true = np.array([1, 1, 1, 1, 1, 1])  # All anomalies, no normals
+    y_scores = np.array([0.9, 0.8, 0.7, 0.6, 0.5, 0.1])
+
+    pr_auc = compute_pr_auc(y_scores, y_true)
+    assert pr_auc is None
+
+
+def test_compute_pr_auc_empty_labels() -> None:
+    """Test PR-AUC returns None when y_true is empty (line 421)."""
+    y_true = np.array([])
+    y_scores = np.array([0.9, 0.8, 0.7])
+
+    pr_auc = compute_pr_auc(y_scores, y_true)
+    assert pr_auc is None
+
+
+def test_compute_pr_auc_no_pr_points() -> None:
+    """Test PR-AUC returns None when no precision-recall points can be computed (line 436)."""
+    y_true = np.array([0, 0, 0, 0])  # No anomalies, but labels has only one class
+    y_scores = np.array([0.1, 0.2, 0.3, 0.4])
+
+    pr_auc = compute_pr_auc(y_scores, y_true)
+    assert pr_auc is None
+
+
 def test_compute_classification_metrics() -> None:
     """Test classification metrics computation."""
     y_true = np.array([0, 0, 1, 1, 0, 1])
@@ -258,6 +349,28 @@ def test_compute_classification_metrics() -> None:
     assert 0.0 <= pr_auc <= 1.0
     assert 0.0 <= f1 <= 1.0
     assert 0.0 <= brier <= 1.0
+
+
+def test_compute_classification_metrics_degenerate() -> None:
+    """Test classification metrics returns None for degenerate case (line 462)."""
+    y_true = np.array([1, 1, 1, 1])  # All same class
+    y_pred = np.array([0.1, 0.2, 0.8, 0.9])
+
+    pr_auc, f1, brier = compute_classification_metrics(y_true, y_pred)
+    assert pr_auc is None
+    assert f1 is None
+    assert brier is None
+
+
+def test_compute_classification_metrics_empty() -> None:
+    """Test classification metrics returns None for empty input (line 462)."""
+    y_true = np.array([])
+    y_pred = np.array([])
+
+    pr_auc, f1, brier = compute_classification_metrics(y_true, y_pred)
+    assert pr_auc is None
+    assert f1 is None
+    assert brier is None
 
 
 def test_evaluate_against_skagen_benchmark() -> None:
@@ -279,6 +392,97 @@ def test_evaluate_against_skagen_benchmark() -> None:
     assert "recall" in result
     assert isinstance(result["recall"], float)
     assert 0.0 <= result["recall"] <= 1.0
+
+
+def test_evaluate_against_skagen_benchmark_with_false_flags() -> None:
+    """Test Skagen benchmark with custom false flags."""
+    np.random.seed(42)
+    n = 100
+    trajectories = np.column_stack([
+        np.linspace(53.5, 60.0, n),
+        np.linspace(7.5, 20.0, n),
+        np.random.uniform(3, 12, n),
+        np.random.uniform(0, 360, n),
+    ])
+
+    result = evaluate_against_skagen_benchmark(
+        trajectories,
+        false_flags={123456789},
+    )
+
+    assert "n_skagen_entities" in result
+    assert isinstance(result["recall"], float)
+
+
+def test_evaluate_against_skagen_benchmark_with_csv(tmp_path: pathlib.Path) -> None:
+    """Test Skagen benchmark with a valid CSV file (lines 517-528)."""
+    import csv
+    import tempfile
+
+    # Create a temporary Skagen CSV
+    csv_path = tmp_path / "test_skagen.csv"
+    with csv_path.open("w", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=["mmsi", "timestamp", "event_type"])
+        writer.writeheader()
+        writer.writerow({"mmsi": "123456789", "timestamp": "2025-01-01", "event_type": "passing"})
+        writer.writerow({"mmsi": "987654321", "timestamp": "2025-01-02", "event_type": "passing"})
+
+    np.random.seed(42)
+    n = 100
+    trajectories = np.column_stack([
+        np.linspace(53.5, 60.0, n),
+        np.linspace(7.5, 20.0, n),
+        np.random.uniform(3, 12, n),
+        np.random.uniform(0, 360, n),
+    ])
+
+    result = evaluate_against_skagen_benchmark(
+        trajectories,
+        skagen_csv=csv_path,
+    )
+
+    assert "n_skagen_entities" in result
+    # The two MMSIs from CSV should be loaded
+    assert result["n_skagen_entities"] >= 1
+
+
+def test_evaluate_against_skagen_benchmark_with_detected_mmsis() -> None:
+    """Test Skagen benchmark with detected_mmsis parameter (line 535)."""
+    np.random.seed(42)
+    n = 100
+    trajectories = np.column_stack([
+        np.linspace(53.5, 60.0, n),
+        np.linspace(7.5, 20.0, n),
+        np.random.uniform(3, 12, n),
+        np.random.uniform(0, 360, n),
+    ])
+
+    result = evaluate_against_skagen_benchmark(
+        trajectories,
+        detected_mmsis={123456789, 987654321},
+    )
+
+    assert "n_trajectory_mmsis" in result
+
+
+def test_evaluate_against_skagen_benchmark_with_5column_trajectories() -> None:
+    """Test Skagen benchmark with trajectories having 5th MMSI column (line 537)."""
+    np.random.seed(42)
+    n = 100
+    # 5 columns: lat, lon, sog, cog, mmsi
+    trajectories = np.column_stack([
+        np.linspace(53.5, 60.0, n),
+        np.linspace(7.5, 20.0, n),
+        np.random.uniform(3, 12, n),
+        np.random.uniform(0, 360, n),
+        np.random.choice([123456789, 987654321, 0], n),
+    ])
+
+    result = evaluate_against_skagen_benchmark(
+        trajectories,
+    )
+
+    assert "n_trajectory_mmsis" in result
 
 
 def test_render_markdown_summary() -> None:

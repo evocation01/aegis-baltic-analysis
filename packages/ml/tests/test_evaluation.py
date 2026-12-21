@@ -122,3 +122,44 @@ def test_evaluation_harness_verify_no_leakage() -> None:
     """Test EvaluationHarness.verify_no_leakage."""
     harness = EvaluationHarness()
     harness.verify_no_leakage({1, 2}, {3, 4})
+
+
+def test_leak_detector_check_split_overlap_val_test_overlap() -> None:
+    """Test LeakDetector catches val/test overlap (line 87)."""
+    detector = LeakDetector()
+    # val and test share ID 5; train and test do not overlap
+    with pytest.raises(ValueError, match="Data leakage detected"):
+        detector.check_split_overlap({1, 2}, {5, 6}, {5, 7})
+
+
+def test_leak_detector_check_split_overlap_train_val_overlap() -> None:
+    """Test LeakDetector catches train/val overlap."""
+    detector = LeakDetector()
+    with pytest.raises(ValueError, match="Data leakage detected"):
+        detector.check_split_overlap({1, 2}, {1, 5})
+
+
+def test_evaluation_harness_evaluate_with_criterion_and_metrics() -> None:
+    """Test evaluate with criterion and metrics (lines 177-179, 186-188)."""
+    model = torch.nn.Linear(10, 1)
+
+    class DummyDataset(torch.utils.data.Dataset):
+        def __len__(self) -> int:
+            return 4
+
+        def __getitem__(self, idx: int) -> tuple[torch.Tensor, torch.Tensor]:
+            return torch.randn(10), torch.randn(1)
+
+    dataloader = torch.utils.data.DataLoader(DummyDataset(), batch_size=2)
+    harness = EvaluationHarness()
+    criterion = torch.nn.MSELoss()
+
+    def accuracy_fn(outputs: torch.Tensor, targets: torch.Tensor) -> torch.Tensor:
+        preds = torch.sigmoid(outputs)
+        correct = (preds > 0.5).long() == targets.long()
+        return correct.float().mean()
+
+    metrics_dict = {"accuracy": accuracy_fn}
+    results = harness.evaluate(model, dataloader, criterion=criterion, metrics=metrics_dict)
+    # Metrics averaged
+    assert "accuracy" in results

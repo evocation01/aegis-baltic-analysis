@@ -2,6 +2,12 @@
 
 from __future__ import annotations
 
+import json
+import math
+import pathlib
+import tempfile
+from unittest.mock import MagicMock, patch
+
 import numpy as np
 import pytest
 import torch
@@ -21,6 +27,7 @@ from ml.traisformer import (
     device_for_training,
 )
 from pydantic import ValidationError
+from torch.utils.data import DataLoader, TensorDataset
 
 
 class TestFourHotTokenizer:
@@ -381,6 +388,153 @@ class TestAnomalousSegment:
                 threshold=1e-2,
                 extra_field="not allowed",
             )
+
+
+class TestDeviceForTraining:
+    """Tests for device_for_training() fallbacks."""
+
+    def test_device_for_training_cuda(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Test CUDA device returned when CUDA is available."""
+        monkeypatch.setattr(torch, "cuda", MagicMock(is_available=lambda: True))
+        device = device_for_training()
+        assert str(device) == "cuda"
+
+    def test_device_for_training_cpu_fallback(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Test CPU fallback when neither CUDA nor MPS is available (line 74)."""
+        monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+        monkeypatch.setattr(torch.backends.mps, "is_available", lambda: False)
+        device = device_for_training()
+        assert str(device) == "cpu"
+
+    def test_device_for_training_available(self) -> None:
+        """Test device_for_training returns either cuda, mps, or cpu (line 71 if mps)."""
+        device = device_for_training()
+        assert str(device) in ("cuda", "mps", "cpu")
+
+
+class TestTrainingLoopNonFiniteLoss:
+    """Tests for FloatingPointError guard in training_step (lines 301-302)."""
+
+    def test_training_step_non_finite_loss_raises(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Test FloatingPointError raised when loss is not finite."""
+        model = TrainsTransformer()
+        device = torch.device("cpu")
+        model = model.to(device)
+
+        config = TrainingConfig(epochs=1, lr=1e-3)
+        loop = TrainingLoop(model, config, device)
+
+        # Monkeypatch the model's forward to produce NaN logits
+        original_forward = model.forward
+
+        def forward_with_nan(
+            tokens: torch.Tensor,
+            causal_mask: torch.Tensor | None = None,
+        ) -> dict[str, torch.Tensor]:
+            logits = original_forward(tokens, causal_mask=causal_mask)
+            # Inject NaN into one head's logits
+            logits["sog"] = logits["sog"] + torch.nan * torch.ones_like(logits["sog"])
+            return logits
+
+        model.forward = forward_with_nan
+
+        batch, seq = 2, 4
+        tokens = torch.cat(
+            [
+                torch.randint(0, 250, (batch, seq, 1), dtype=torch.long),
+                torch.randint(0, 300, (batch, seq, 1), dtype=torch.long),
+                torch.randint(0, 30, (batch, seq, 1), dtype=torch.long),
+                torch.randint(0, 72, (batch, seq, 1), dtype=torch.long),
+            ],
+            dim=2,
+        )
+
+        targets = torch.cat(
+            [
+                torch.randint(0, 250, (batch, seq, 1), dtype=torch.long),
+                torch.randint(0, 300, (batch, seq, 1), dtype=torch.long),
+                torch.randint(0, 30, (batch, seq, 1), dtype=torch.long),
+                torch.randint(0, 72, (batch, seq, 1), dtype=torch.long),
+            ],
+            dim=2,
+        )
+        mask = torch.triu(torch.ones(seq, seq, dtype=torch.bool), diagonal=1)
+
+        with pytest.raises(FloatingPointError):
+            loop.training_step(tokens, targets, mask)
+
+
+class TestTrainingLoopFit:
+    """Tests for TrainingLoop.fit() method (lines 316-339)."""
+
+    def test_fit_training_loop(self) -> None:
+        """Test TrainingLoop.fit() executes without error on small data."""
+        model = TrainsTransformer()
+        device = torch.device("cpu")
+        model = model.to(device)
+
+        config = TrainingConfig(epochs=1, lr=1e-3)
+        loop = TrainingLoop(model, config, device)
+
+        # Create small synthetic dataset
+        n_samples = 4
+        batch_size = 2
+        seq = 8
+        tokens = torch.cat(
+            [
+                torch.randint(0, 250, (n_samples, seq, 1), dtype=torch.long),
+                torch.randint(0, 300, (n_samples, seq, 1), dtype=torch.long),
+                torch.randint(0, 30, (n_samples, seq, 1), dtype=torch.long),
+                torch.randint(0, 72, (n_samples, seq, 1), dtype=torch.long),
+            ],
+            dim=2,
+        )
+        targets = torch.cat(
+            [
+                torch.randint(0, 250, (n_samples, seq, 1), dtype=torch.long),
+                torch.randint(0, 300, (n_samples, seq, 1), dtype=torch.long),
+                torch.randint(0, 30, (n_samples, seq, 1), dtype=torch.long),
+                torch.randint(0, 72, (n_samples, seq, 1), dtype=torch.long),
+            ],
+            dim=2,
+        )
+        mask = torch.triu(torch.ones(seq, seq, dtype=torch.bool), diagonal=1)
+
+        # Manually create batches: each batch has tokens, targets of shape (batch_size, seq, 4)
+        batches = []
+        for i in range(0, n_samples, batch_size):
+            t_slice = tokens[i : i + batch_size]
+            g_slice = targets[i : i + batch_size]
+            batches.append((t_slice, g_slice, mask))
+
+        # fit() iterates over the data_loader, so a list of batches works
+        mean_loss = loop.fit(batches)  # type: ignore[arg-type]
+        assert isinstance(mean_loss, float)
+        assert mean_loss >= 0.0
+
+
+class TestCheckpointRoundTrip:
+    """Tests for save_checkpoint and load_checkpoint round-trip (lines 341-355)."""
+
+    def test_save_and_load_checkpoint(self) -> None:
+        """Test checkpoint save and load round-trip."""
+        model = TrainsTransformer()
+        device = torch.device("cpu")
+        model = model.to(device)
+
+        config = TrainingConfig(epochs=1, lr=1e-3)
+        loop = TrainingLoop(model, config, device)
+
+        # Save checkpoint to temp path
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            checkpoint_path = pathlib.Path(tmp_dir) / "checkpoint.pt"
+            loop.save_checkpoint(checkpoint_path)
+
+            # Create new model and load checkpoint
+            new_model = TrainsTransformer()
+            new_loop = TrainingLoop(new_model, config, device)
+            new_loop.load_checkpoint(checkpoint_path)
 
 
 class TestSyntheticTrackEndToEnd:

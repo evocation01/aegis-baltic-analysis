@@ -6,6 +6,7 @@ import os
 import tempfile
 from pathlib import Path
 
+import polars as pl
 import pytest
 from ml.features import FeatureLoader, LazyFeatureConfig, LazyScanError
 
@@ -42,8 +43,37 @@ def test_feature_loader_custom_config() -> None:
 def test_feature_loader_no_lazy_frame_raises() -> None:
     """Test FeatureLoader raises LazyScanError when no lazy frame loaded."""
     loader = FeatureLoader()
+    assert loader.lazy_frame is None
     with pytest.raises(LazyScanError, match="No lazy frame loaded"):
         loader.collect()
+    with pytest.raises(LazyScanError, match="No lazy frame loaded"):
+        loader.with_columns("x")
+    with pytest.raises(LazyScanError, match="No lazy frame loaded"):
+        loader.filter(pl.col("x") > 0)
+    with pytest.raises(LazyScanError, match="No lazy frame loaded"):
+        loader.select("x")
+    with pytest.raises(LazyScanError, match="No lazy frame loaded"):
+        loader.collect_streaming()
+    with pytest.raises(LazyScanError, match="No lazy frame loaded"):
+        loader.fetch(n=5)
+    with pytest.raises(LazyScanError, match="No lazy frame loaded"):
+        loader.get_schema()
+
+
+def test_feature_loader_scan_csv_glob(tmp_path: Path) -> None:
+    """Test FeatureLoader scan_csv with glob parameter."""
+    import polars as pl
+
+    csv_path = tmp_path / "test.csv"
+    csv_path.write_text("id,name\n1,foo\n2,bar\n")
+
+    loader = FeatureLoader()
+    result = loader.scan_csv(str(csv_path), glob=False)
+    assert result._lf is not None
+
+    loader2 = FeatureLoader()
+    result2 = loader2.scan_csv(str(tmp_path / "*.csv"), glob=True)
+    assert result2._lf is not None
 
 
 def test_feature_loader_scan_parquet() -> None:
@@ -188,9 +218,8 @@ def test_feature_loader_fetch() -> None:
     try:
         loader = FeatureLoader()
         loader.scan_parquet(f.name)
-        # Polars 2.0 removed fetch; use collect().head() instead
-        result = loader.collect().head(2)
-        assert len(result) <= 2
+        result = loader.fetch(n=1)
+        assert len(result) <= 1
     finally:
         Path(f.name).unlink()
 
