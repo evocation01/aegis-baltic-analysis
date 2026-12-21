@@ -21,7 +21,7 @@ This document outlines the operational constraints, benchmarking results, ablati
 ### Tier 3: Four-hot TrAISformer + Geospatial a contrario NFA Scoring
 - **Objective**: Evaluate the four-hot TrAISformer architecture with composite NFA scoring for detection.
 - **Metrics**: NFA score, detection recall, precision at k.
-- **Model**: `packages.ml.src.ml.trainsformer.TrainsTransformer` with four-hot discrete kinematic tokens.
+- **Model**: `packages.ml.src.ml.traisformer.TrainsTransformer` with four-hot discrete kinematic tokens.
 - **Implementation**: `packages.ml.src.ml.benchmark.run_tier3_traisformer_nfa`
 
 ## Operational Performance Metrics
@@ -67,7 +67,7 @@ uv run python -m packages.ml.benchmark evaluate_against_skagen_benchmark \
 
 **To run**:
 ```bash
-uv run python -m packages.ml.benchmark run_adversarial_robustness_test \
+uv run python -m packages.ml.adversarial run_adversarial_robustness_test \
     --trajectories data/processed/tracks.parquet \
     --output adversarial_results.json
 ```
@@ -99,7 +99,7 @@ uv run python -m packages.ml.benchmark run_adversarial_robustness_test \
 ### Available Poe Tasks
 ```bash
 uv run poe benchmark  # Run full 3-tier benchmark suite
-uv run poe benchmark --adversarial  # Run adversarial robustness test
+uv run poe benchmark-adversarial  # Run adversarial robustness test
 uv run poe benchmark --skagen  # Evaluate against Skagen shadow fleet
 ```
 
