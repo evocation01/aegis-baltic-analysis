@@ -182,5 +182,5 @@ test = "uv run pytest"
 test-slow = "uv run pytest -m slow"
 export-openapi = "uv run --project apps/api python -m api.openapi"
 check = { shell = "uv run ruff format --check && uv run ruff check && uv run basedpyright" }
-benchmark = "uv run python -m packages.ml.benchmark run_full_benchmark"
-benchmark-adversarial = "uv run python -m packages.ml.adversarial run_adversarial_robustness_test"
+benchmark = "uv run python -m ml.benchmark run_full_benchmark"
+benchmark-adversarial = "uv run python -m ml.adversarial run_adversarial_robustness_test"

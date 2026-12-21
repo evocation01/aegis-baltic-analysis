@@ -273,7 +273,7 @@ class LazyTrackBuilder:
 
         # Cumulative sum of gaps gives segment_id per MMSI
         lazy = lazy.with_columns([
-            pl.col("_is_gap").cum_sum().over(self.config.mmsi_col).alias("segment_id"),
+            pl.col("_is_gap").cum_sum().over(self.config.mmsi_col).fill_null(0).alias("segment_id"),
         ])
 
         # Filter out rows before first valid timestamp in segment (NaT from diff)
@@ -323,7 +323,7 @@ class LazyTrackBuilder:
             return df
 
         # Convert to numpy for interpolation
-        timestamps = df[self.config.timestamp_col].to_numpy()
+        timestamps = df[self.config.timestamp_col].to_numpy().astype("datetime64[ns]")
         lats = df[self.config.lat_col].to_numpy()
         lons = df[self.config.lon_col].to_numpy()
         sogs = df[self.config.sog_col].to_numpy()
@@ -332,7 +332,7 @@ class LazyTrackBuilder:
         # Create regular time grid
         t0 = timestamps[0]
         t1 = timestamps[-1]
-        interval_ns = self.resample.interval_minutes * 60 * 1_000_000_000  # ns
+        interval_ns = np.timedelta64(self.resample.interval_minutes * 60 * 1_000_000_000, "ns")
         regular_ts = np.arange(t0, t1 + interval_ns, interval_ns, dtype="datetime64[ns]")
 
         # Interpolate lat, lon, sog linearly
@@ -373,25 +373,16 @@ class LazyTrackBuilder:
             self.config.cog_col: cog_interp,
         })
 
-    def tokenize_segments(self, segments: pl.LazyFrame) -> pl.LazyFrame:
+    def tokenize_segments(self, segments: pl.LazyFrame | pl.DataFrame) -> pl.DataFrame:
         """Add four-hot token columns to resampled segments."""
-        # Materialize to numpy for tokenization
-        return segments.map_groups(
-            self._tokenize_group,
-            schema={
-                self.config.mmsi_col: pl.Int64,
-                "segment_id": pl.Int32,
-                self.config.timestamp_col: pl.Datetime("us"),
-                self.config.lat_col: pl.Float64,
-                self.config.lon_col: pl.Float64,
-                self.config.sog_col: pl.Float64,
-                self.config.cog_col: pl.Float64,
-                "lat_token": pl.Int32,
-                "lon_token": pl.Int32,
-                "sog_token": pl.Int32,
-                "cog_token": pl.Int32,
-            },
-        )
+        # Collect if LazyFrame, then partition and tokenize per group
+        df = segments.collect() if isinstance(segments, pl.LazyFrame) else segments
+
+        # Partition by mmsi and segment_id, tokenize each group
+        partitions = df.partition_by([self.config.mmsi_col, "segment_id"])
+        tokenized_parts = [self._tokenize_group(part) for part in partitions]
+
+        return pl.concat(tokenized_parts) if tokenized_parts else df.clear()
 
     def _tokenize_group(self, df: pl.DataFrame) -> pl.DataFrame:
         """Tokenize a single resampled segment group."""
@@ -417,9 +408,7 @@ class LazyTrackBuilder:
         """Build complete pipeline and collect tokenized tracks as list."""
         lazy = self.build_tracks_lazy(parquet_path)
         lazy = self.resample_segments(lazy)
-        lazy = self.tokenize_segments(lazy)
-
-        df = lazy.collect()
+        df = self.tokenize_segments(lazy)
 
         if max_segments is not None:
             unique_segs = df.select([self.config.mmsi_col, "segment_id"]).unique()
@@ -436,10 +425,10 @@ class LazyTrackBuilder:
             tracks.append(
                 TokenizedTrack(
                     mmsi=int(mmsi),
-                    lat_tokens=group["lat_token"].to_numpy(dtype=np.int32),
-                    lon_tokens=group["lon_token"].to_numpy(dtype=np.int32),
-                    sog_tokens=group["sog_token"].to_numpy(dtype=np.int32),
-                    cog_tokens=group["cog_token"].to_numpy(dtype=np.int32),
+                    lat_tokens=group["lat_token"].to_numpy().astype(np.int32),
+                    lon_tokens=group["lon_token"].to_numpy().astype(np.int32),
+                    sog_tokens=group["sog_token"].to_numpy().astype(np.int32),
+                    cog_tokens=group["cog_token"].to_numpy().astype(np.int32),
                     timestamps=group[self.config.timestamp_col].to_numpy(),
                 )
             )
