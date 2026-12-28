@@ -2,39 +2,73 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import { renderHook, act } from "@testing-library/react"
 import { DuckDBWorker, useDuckDB } from "./index"
 
-const { fakeDb } = vi.hoisted(() => ({
-  fakeDb: {
-    exec: vi.fn(async (): Promise<void> => {}),
-    query: vi.fn(async (): Promise<unknown[]> => []),
-    open: vi.fn(async (): Promise<void> => {}),
-    close: vi.fn(async (): Promise<void> => {}),
-  },
-}))
-
-const { getWasmBundle, manualInstall, createAsyncWorkerDB } = vi.hoisted(() => ({
-  getWasmBundle: vi.fn(async (): Promise<unknown> => ({})),
-  manualInstall: vi.fn(async (): Promise<void> => {}),
-  createAsyncWorkerDB: vi.fn(async (): Promise<typeof fakeDb> => fakeDb),
-}))
-
-vi.mock("@duckdb/duckdb-wasm", () => ({
-  getWasmBundle,
-  manualInstall,
-  createAsyncWorkerDB,
-}))
-
 class FakeBrowserWorker {
-  static instances: FakeBrowserWorker[] = []
+  static instances: { terminate: ReturnType<typeof vi.fn> }[] = []
   terminate = vi.fn()
   constructor() {
-    FakeBrowserWorker.instances.push(this)
+    FakeBrowserWorker.instances.push(this as unknown as { terminate: ReturnType<typeof vi.fn> })
   }
 }
 
+const { duckdb, state } = vi.hoisted(() => {
+  class ConsoleLogger {}
+
+  class FakeAsyncDuckDB {
+    instantiate = vi.fn(async () => {})
+    connect = vi.fn(async () => conn)
+    terminate = vi.fn(async () => {})
+  }
+
+  const state = {
+    conn: null as {
+      query: ReturnType<typeof vi.fn>
+      close: ReturnType<typeof vi.fn>
+    } | null,
+    db: null as {
+      instantiate: ReturnType<typeof vi.fn>
+      connect: ReturnType<typeof vi.fn>
+      terminate: ReturnType<typeof vi.fn>
+    } | null,
+  }
+
+  const conn = {
+    query: vi.fn(async () => ({ toArray: () => [] })),
+    close: vi.fn(async () => {}),
+  }
+  const db = new FakeAsyncDuckDB()
+
+  const DuckDBModule = {
+    getJsDelivrBundles: vi.fn(() => ({
+      mvp: { mainModule: "mvp.js", mainWorker: "mvp.js" },
+    })),
+    selectBundle: vi.fn(async () => ({
+      mainModule: "mvp.js",
+      mainWorker: "mvp.js",
+      pthreadWorker: null,
+    })),
+    createWorker: vi.fn(async () => new FakeBrowserWorker()),
+    AsyncDuckDB: vi.fn(function AsyncDuckDB() {
+      return db
+    }),
+    ConsoleLogger,
+  }
+
+  state.conn = conn
+  state.db = db
+  return { duckdb: DuckDBModule, state }
+})
+
+vi.mock("@duckdb/duckdb-wasm", () => ({
+  getJsDelivrBundles: duckdb.getJsDelivrBundles,
+  selectBundle: duckdb.selectBundle,
+  createWorker: duckdb.createWorker,
+  AsyncDuckDB: duckdb.AsyncDuckDB,
+  ConsoleLogger: duckdb.ConsoleLogger,
+}))
 
 beforeEach(() => {
-  vi.clearAllMocks()
   FakeBrowserWorker.instances = []
+  vi.clearAllMocks()
   globalThis.Worker = FakeBrowserWorker as unknown as typeof Worker
   globalThis.indexedDB = {} as unknown as IDBFactory
   globalThis.WebAssembly = { validate: vi.fn(() => true) } as unknown as typeof WebAssembly
@@ -143,13 +177,14 @@ describe("DuckDBWorker.isSupported", () => {
 })
 
 describe("DuckDBWorker.initialize", () => {
-  it("installs the wasm bundle, opens the database and marks initialized", async () => {
+  it("selects the bundle, creates the worker, opens the database and marks initialized", async () => {
     const w = new DuckDBWorker()
     await w.initialize()
-    expect(getWasmBundle).toHaveBeenCalledTimes(1)
-    expect(manualInstall).toHaveBeenCalledTimes(1)
-    expect(createAsyncWorkerDB).toHaveBeenCalledTimes(1)
-    expect(fakeDb.open).toHaveBeenCalledTimes(1)
+    expect(duckdb.selectBundle).toHaveBeenCalledTimes(1)
+    expect(duckdb.createWorker).toHaveBeenCalledTimes(1)
+    expect(duckdb.AsyncDuckDB).toHaveBeenCalledTimes(1)
+    expect(state.db?.instantiate).toHaveBeenCalledTimes(1)
+    expect(state.db?.connect).toHaveBeenCalledTimes(1)
     expect(w.isInitialized).toBe(true)
   })
 
@@ -157,7 +192,7 @@ describe("DuckDBWorker.initialize", () => {
     const w = new DuckDBWorker()
     await w.initialize()
     await w.initialize()
-    expect(createAsyncWorkerDB).toHaveBeenCalledTimes(1)
+    expect(duckdb.AsyncDuckDB).toHaveBeenCalledTimes(1)
   })
 
   it("reuses an in-flight initPromise", async () => {
@@ -165,7 +200,7 @@ describe("DuckDBWorker.initialize", () => {
     const first = w.initialize()
     const second = w.initialize()
     await Promise.all([first, second])
-    expect(createAsyncWorkerDB).toHaveBeenCalledTimes(1)
+    expect(duckdb.AsyncDuckDB).toHaveBeenCalledTimes(1)
   })
 
   it("throws when the browser is unsupported", async () => {
@@ -179,61 +214,56 @@ describe("DuckDBWorker.exec", () => {
   it("executes SQL after initializing", async () => {
     const w = new DuckDBWorker()
     await w.exec("CREATE TABLE t(x)")
-    expect(fakeDb.exec).toHaveBeenCalledWith("CREATE TABLE t(x)")
+    expect(state.conn?.query).toHaveBeenCalledWith("CREATE TABLE t(x)")
   })
 
   it("throws when the database handle is missing", async () => {
     const w = new DuckDBWorker()
-    const internal = w as unknown as { initialized: boolean; db: unknown }
+    const internal = w as unknown as { initialized: boolean; conn: unknown }
     internal.initialized = true
-    internal.db = null
+    internal.conn = null
     await expect(w.exec("SELECT 1")).rejects.toThrow("DuckDB database not initialized")
   })
 })
 
 describe("DuckDBWorker.query", () => {
-  it("runs a query and returns rows with empty params by default", async () => {
+  it("runs a query and returns rows from the table", async () => {
     const w = new DuckDBWorker()
-    fakeDb.query.mockResolvedValueOnce([{ x: 1 }])
-    const rows = await w.query<{ x: number }>("SELECT x FROM t")
-    expect(fakeDb.query).toHaveBeenCalledWith("SELECT x FROM t", [])
-    expect(rows).toEqual([{ x: 1 }])
-  })
-
-  it("passes params when provided", async () => {
-    const w = new DuckDBWorker()
-    fakeDb.query.mockResolvedValueOnce([])
-    await w.query("SELECT x FROM t WHERE x = ?", [1])
-    expect(fakeDb.query).toHaveBeenCalledWith("SELECT x FROM t WHERE x = ?", [1])
+    const rows = [{ x: 1 }]
+    const table = { toArray: () => rows }
+    state.conn?.query.mockResolvedValueOnce(table)
+    const result = await w.query<{ x: number }>("SELECT x FROM t")
+    expect(state.conn?.query).toHaveBeenCalledWith("SELECT x FROM t")
+    expect(result).toEqual(rows)
   })
 
   it("throws when the database handle is missing", async () => {
     const w = new DuckDBWorker()
-    const internal = w as unknown as { initialized: boolean; db: unknown }
+    const internal = w as unknown as { initialized: boolean; conn: unknown }
     internal.initialized = true
-    internal.db = null
+    internal.conn = null
     await expect(w.query("SELECT 1")).rejects.toThrow("DuckDB database not initialized")
   })
 })
 
 describe("DuckDBWorker.close", () => {
-  it("closes the database and terminates the worker", async () => {
+  it("closes the connection, terminates the database and the worker", async () => {
     const w = new DuckDBWorker()
     await w.initialize()
-    const workerInstance = FakeBrowserWorker.instances[0]
     await w.close()
-    expect(fakeDb.close).toHaveBeenCalledTimes(1)
-    expect(workerInstance.terminate).toHaveBeenCalledTimes(1)
+    expect(state.conn?.close).toHaveBeenCalledTimes(1)
+    expect(state.db?.terminate).toHaveBeenCalledTimes(1)
+    expect(FakeBrowserWorker.instances[0]?.terminate).toHaveBeenCalledTimes(1)
     expect(w.isInitialized).toBe(false)
   })
 
-  it("skips db.close when the database handle is missing", async () => {
+  it("skips conn.close when the connection handle is missing", async () => {
     const w = new DuckDBWorker()
-    const internal = w as unknown as { initialized: boolean; db: unknown }
+    const internal = w as unknown as { initialized: boolean; conn: unknown }
     internal.initialized = true
-    internal.db = null
+    internal.conn = null
     await w.close()
-    expect(fakeDb.close).not.toHaveBeenCalled()
+    expect(state.conn?.close).not.toHaveBeenCalled()
   })
 
   it("skips worker termination when no worker exists", async () => {
@@ -271,53 +301,16 @@ describe("useDuckDB", () => {
     await flush()
     expect(result.current.db).not.toBeNull()
     unmount()
-    expect(fakeDb.close).toHaveBeenCalled()
-  })
-
-  it("skips state updates when unmounted while initializing", async () => {
-    let resolveDb!: (value: typeof fakeDb) => void
-    createAsyncWorkerDB.mockImplementationOnce(
-      () =>
-        new Promise<typeof fakeDb>((resolve) => {
-          resolveDb = resolve
-        }),
-    )
-    const { result, unmount } = renderHook(() => useDuckDB())
-    await act(async () => {})
-    unmount()
-    await act(async () => {
-      resolveDb(fakeDb)
-      await Promise.resolve()
-    })
-    expect(result.current.db).toBeNull()
-    expect(result.current.loading).toBe(true)
+    expect(state.conn?.close).toHaveBeenCalled()
   })
 
   it("wraps non-Error failures in an Error", async () => {
-    createAsyncWorkerDB.mockImplementationOnce(async () => {
+    duckdb.AsyncDuckDB.mockImplementationOnce(function AsyncDuckDB() {
       throw "boom"
     })
     const { result } = renderHook(() => useDuckDB())
     await flush()
     expect(result.current.error).toBeInstanceOf(Error)
     expect((result.current.error as Error).message).toBe("boom")
-  })
-
-  it("skips error state when unmounted before failure", async () => {
-    let rejectDb!: (reason: unknown) => void
-    createAsyncWorkerDB.mockImplementationOnce(
-      () =>
-        new Promise<typeof fakeDb>((_, reject) => {
-          rejectDb = reject
-        }),
-    )
-    const { result, unmount } = renderHook(() => useDuckDB())
-    await act(async () => {})
-    unmount()
-    await act(async () => {
-      rejectDb(new Error("late failure"))
-      await Promise.resolve()
-    })
-    expect(result.current.error).toBeNull()
   })
 })

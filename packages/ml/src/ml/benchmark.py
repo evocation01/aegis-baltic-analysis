@@ -27,6 +27,7 @@ import contextlib
 import csv
 import importlib
 import json
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, ClassVar, cast
@@ -665,3 +666,29 @@ def run_full_benchmark(
             f.write(render_markdown_summary(results))
 
     return report
+
+
+def generate_default_trajectories(n: int = 100) -> np.ndarray:
+    """Generate a synthetic Baltic trajectory set for CLI benchmark runs.
+
+    Returns an array of shape (n, 4) with [lat, lon, sog, cog] columns,
+    mirroring the trajectories used in `packages/ml/tests/test_benchmark.py`.
+    """
+    rng = np.random.default_rng(42)
+    return np.column_stack([
+        np.linspace(53.5, 60.0, n),
+        np.linspace(7.5, 20.0, n),
+        rng.uniform(3, 12, n),
+        rng.uniform(0, 360, n),
+    ])
+
+
+if __name__ == "__main__":
+    command = sys.argv[1] if len(sys.argv) > 1 else "run_full_benchmark"
+    if command == "run_full_benchmark":
+        report = run_full_benchmark(generate_default_trajectories())
+        sys.stdout.write(json.dumps(report, indent=2, default=str) + "\n")
+    else:
+        sys.stderr.write(f"Unknown benchmark command: {command}\n")
+        sys.stderr.write("Usage: python -m ml.benchmark [run_full_benchmark]\n")
+        sys.exit(2)

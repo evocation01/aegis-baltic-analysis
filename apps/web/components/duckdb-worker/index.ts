@@ -4,25 +4,6 @@ import { useEffect, useRef, useState } from "react"
 
 import * as duckdbModule from "@duckdb/duckdb-wasm"
 
-interface DuckDBDatabase {
-  exec(sql: string): Promise<void>
-  query<T>(sql: string, params?: unknown[]): Promise<T[]>
-  open(): Promise<void>
-  close(): Promise<void>
-}
-
-interface DuckDBWasmApi {
-  getWasmBundle(workerUrl: string, wasmUrl: string): Promise<unknown>
-  manualInstall(bundle: unknown): Promise<void>
-  createAsyncWorkerDB(worker: Worker): Promise<DuckDBDatabase>
-}
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const duckdb = duckdbModule as unknown as DuckDBWasmApi
-
-const WORKER_URL = new URL("@duckdb/duckdb-wasm/dist/duckdb-browser-mvp.worker.js", import.meta.url).href
-const WASM_URL = new URL("@duckdb/duckdb-wasm/dist/duckdb-mvp.wasm", import.meta.url).href
-
 interface DuckDBWorkerOptions {
   memoryLimit?: string
   readOnly?: boolean
@@ -53,16 +34,19 @@ function validateMemoryLimit(value: string): string {
  * Checks for IndexedDB and WASM support before initializing. Validates the memory
  * limit against documented guardrails (2GB-8GB, default 6GB). All DuckDB operations
  * run off the main thread via a Web Worker.
+ *
+ * Uses the current @duckdb/duckdb-wasm API:
+ *  - selectBundle(getJsDelivrBundles()) instead of getWasmBundle/manualInstall
+ *  - new AsyncDuckDB(logger, worker) + db.instantiate(...) instead of createAsyncWorkerDB
+ *  - db.connect() returns an AsyncDuckDBConnection instead of db.open()
+ *  - conn.query(sql) + table.toArray() instead of conn.query/sql directly
+ *  - conn.close() + db.terminate() instead of db.close()
  */
 export class DuckDBWorker {
   private readonly options: Required<DuckDBWorkerOptions>
   private worker: Worker | null = null
-  private db: {
-    exec(sql: string): Promise<void>
-    query<T>(sql: string, params?: any[]): Promise<T[]>
-    open(): Promise<void>
-    close(): Promise<void>
-  } | null = null
+  private db: duckdbModule.AsyncDuckDB | null = null
+  private conn: duckdbModule.AsyncDuckDBConnection | null = null
   private initialized = false
   private initPromise: Promise<void> | null = null
 
@@ -100,14 +84,21 @@ export class DuckDBWorker {
         )
       }
 
-      const bundle = await duckdb.getWasmBundle(WORKER_URL, WASM_URL)
-      await duckdb.manualInstall(bundle)
+      const JSDELIVR_BUNDLES = duckdbModule.getJsDelivrBundles()
+      const bundle = await duckdbModule.selectBundle(JSDELIVR_BUNDLES)
 
-      const worker = new Worker(WORKER_URL, { type: "module" })
+      // Wrap the cross-origin CDN worker script so browsers can load it.
+      const worker = await duckdbModule.createWorker(bundle.mainWorker ?? "")
       this.worker = worker
 
-      this.db = await duckdb.createAsyncWorkerDB(worker)
-      await this.db.open()
+      const logger = new duckdbModule.ConsoleLogger()
+      const db = new duckdbModule.AsyncDuckDB(logger, worker)
+      await db.instantiate(bundle.mainModule, bundle.pthreadWorker ?? undefined)
+
+      this.db = db
+
+      const conn = await db.connect()
+      this.conn = conn
 
       this.initialized = true
     })()
@@ -115,25 +106,29 @@ export class DuckDBWorker {
     return this.initPromise
   }
 
-  /** Execute a SQL query against the in-memory DuckDB instance. */
+  /** Execute a SQL statement against the in-memory DuckDB instance. */
   async exec(sql: string): Promise<void> {
     await this.initialize()
-    if (!this.db) throw new Error("DuckDB database not initialized")
-    await this.db.exec(sql)
+    if (!this.conn) throw new Error("DuckDB database not initialized")
+    await this.conn.query(sql)
   }
 
   /** Execute a SQL query and return rows as an array of objects. */
-  async query<T extends Record<string, unknown>>(sql: string, params?: unknown[]): Promise<T[]> {
+  async query<T extends Record<string, unknown>>(sql: string): Promise<T[]> {
     await this.initialize()
-    if (!this.db) throw new Error("DuckDB database not initialized")
-    const result = await this.db.query<T>(sql, params ?? [])
-    return result
+    if (!this.conn) throw new Error("DuckDB database not initialized")
+    const table = await this.conn.query(sql)
+    return table.toArray() as T[]
   }
 
   /** Close the database and terminate the worker. */
   async close(): Promise<void> {
+    if (this.conn) {
+      await this.conn.close()
+      this.conn = null
+    }
     if (this.db) {
-      await this.db.close()
+      await this.db.terminate()
       this.db = null
     }
     if (this.worker) {

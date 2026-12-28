@@ -9,6 +9,9 @@ with associated speed (SOG) variance to simulate degraded sensor conditions.
 
 from __future__ import annotations
 
+import json
+import sys
+from dataclasses import asdict
 from typing import Any
 
 import numpy as np
@@ -16,6 +19,7 @@ import numpy as np
 from .benchmark import (
     BenchmarkResult,
     Tier,
+    generate_default_trajectories,
     inject_gps_drift,
     run_tier1_kinematic_baseline,
     run_tier2_isolation_forest,
@@ -161,3 +165,14 @@ def quantify_degradation(
         degradation["nfa_score_increase_pct"] = 0.0
 
     return degradation
+
+
+if __name__ == "__main__":
+    command = sys.argv[1] if len(sys.argv) > 1 else "run_adversarial_robustness_test"
+    if command == "run_adversarial_robustness_test":
+        results = run_adversarial_robustness_test(generate_default_trajectories())
+        sys.stdout.write(json.dumps([asdict(r) for r in results], indent=2, default=str) + "\n")
+    else:
+        sys.stderr.write(f"Unknown adversarial command: {command}\n")
+        sys.stderr.write("Usage: python -m ml.adversarial [run_adversarial_robustness_test]\n")
+        sys.exit(2)
