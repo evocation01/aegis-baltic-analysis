@@ -7,6 +7,10 @@ import dynamic from "next/dynamic"
 
 import { UnifiedDataProvider, TrackRecord, CableRecord, SarChipInfo } from "@/lib/data-source"
 
+maplibregl.setWorkerUrl(
+  new URL("maplibre-gl/dist/maplibre-gl-worker.mjs", import.meta.url).toString(),
+)
+
 const MAP_STYLE =
   "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json"
 
@@ -26,9 +30,9 @@ function MaritimeMap({ provider, onSelectVessel }: MaritimeMapProps) {
 
   // Load data from provider first
   useEffect(() => {
-    provider.getTracks().then(setTracks)
-    provider.getCables().then(setCables)
-    provider.getSarChips().then(setSarChips)
+    provider.getTracks().then(setTracks).catch(() => {})
+    provider.getCables().then(setCables).catch(() => {})
+    provider.getSarChips().then(setSarChips).catch(() => {})
   }, [provider])
 
   // Initialize map after data loads
@@ -106,6 +110,7 @@ function MaritimeMap({ provider, onSelectVessel }: MaritimeMapProps) {
 
     return () => {
       map.remove()
+      mapInstance.current = null
     }
   }, [tracks, cables, sarChips])
 

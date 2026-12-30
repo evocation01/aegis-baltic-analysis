@@ -15,10 +15,13 @@ export function VesselIntelligenceDrawer({ mmsi, provider, onClose }: VesselInte
 
   useEffect(() => {
     if (mmsi) {
-      provider.getOwnership(String(mmsi)).then((data) => {
-        setOwnership(data)
-        setLoading(false)
-      })
+      provider
+        .getOwnership(String(mmsi))
+        .then((data) => {
+          setOwnership(data)
+          setLoading(false)
+        })
+        .catch(() => setLoading(false))
     } else {
       setLoading(false)
     }
