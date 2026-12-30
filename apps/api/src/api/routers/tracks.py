@@ -17,6 +17,16 @@ SYN_TRACKS: dict[int, list[dict[str, object]]] = {
 }
 
 
+@router.get("/tracks")
+async def list_tracks() -> list[dict[str, object]]:
+    """Return all synthetic vessel track points, tagged with their MMSI."""
+    return [
+        {**point, "mmsi": mmsi}
+        for mmsi, points in SYN_TRACKS.items()
+        for point in points
+    ]
+
+
 @router.get("/tracks/{mmsi}")
 async def get_track(mmsi: int) -> list[dict[str, object]]:
     """Return a synthetic vessel track for the given MMSI."""
