@@ -66,6 +66,20 @@ import { client } from "./api-client/client.gen"
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL
 
+const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER)
+
+function normalizeBigInts(row: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(row)) {
+    if (typeof value === "bigint") {
+      out[key] = value <= MAX_SAFE && value >= -MAX_SAFE ? Number(value) : value.toString()
+    } else {
+      out[key] = value
+    }
+  }
+  return out
+}
+
 export class UnifiedDataProvider implements DataProvider {
   readonly mode: DataProviderMode
 
@@ -100,7 +114,8 @@ export class UnifiedDataProvider implements DataProvider {
     const db = await this.getDuckDb()
     // DuckDBWorker.query requires T extends Record<string, unknown>
     // Cast through unknown to bypass strict constraint
-    return await (db.query<any>(sql) as unknown as Promise<unknown[]>)
+    const rows = await db.query<Record<string, unknown>>(sql)
+    return rows.map(normalizeBigInts)
   }
 
   async getTracks(): Promise<TrackRecord[]> {
@@ -109,7 +124,7 @@ export class UnifiedDataProvider implements DataProvider {
       return (await result.json()) as TrackRecord[]
     }
     return (await this.queryDuckDb(
-      "SELECT timestamp, lat::double, lon::double, sog::double, cog::double, mmsi::bigint FROM read_parquet('/data/tracks.parquet')",
+      "SELECT timestamp, lat::double AS lat, lon::double AS lon, sog::double AS sog, cog::double AS cog, mmsi::bigint AS mmsi FROM read_parquet('/data/tracks.parquet')",
     )) as TrackRecord[]
   }
 
@@ -119,7 +134,7 @@ export class UnifiedDataProvider implements DataProvider {
       return (await result.json()) as AlertRecord[]
     }
     return (await this.queryDuckDb(
-      "SELECT id, type, start_date::varchar, end_date::varchar FROM read_parquet('/data/alerts.parquet')",
+      "SELECT id, type, start_date::varchar AS start_date, end_date::varchar AS end_date FROM read_parquet('/data/alerts.parquet')",
     )) as AlertRecord[]
   }
 
@@ -129,7 +144,7 @@ export class UnifiedDataProvider implements DataProvider {
       return (await result.json()) as CableRecord[]
     }
     return (await this.queryDuckDb(
-      "SELECT id, name, kind FROM read_parquet('/data/cables.parquet')",
+      "SELECT id, name, kind, lon::double AS lon, lat::double AS lat FROM read_parquet('/data/cables.parquet')",
     )) as CableRecord[]
   }
 
@@ -148,7 +163,7 @@ export class UnifiedDataProvider implements DataProvider {
 
   async getSarChips(): Promise<SarChipInfo[]> {
     return (await this.queryDuckDb(
-      "SELECT chip_id, lon::double, lat::double, dt, crs, chip_size::bigint, backscatter_db::double FROM read_json_auto('/data/sar_chips/*.json')",
+      "SELECT chip_id, lon::double AS lon, lat::double AS lat, dt, crs, chip_size::bigint AS chip_size, backscatter_db::double AS backscatter_db FROM read_json_auto('/data/sar_chips/*.json')",
     )) as SarChipInfo[]
   }
 }
