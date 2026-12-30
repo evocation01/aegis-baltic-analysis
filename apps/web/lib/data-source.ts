@@ -80,13 +80,20 @@ export class UnifiedDataProvider implements DataProvider {
   }
 
   private _duckDb: DuckDBWorker | null = null
+  private _duckDbPromise: Promise<DuckDBWorker> | null = null
 
   private async getDuckDb(): Promise<DuckDBWorker> {
-    if (!this._duckDb) {
-      this._duckDb = new DuckDBWorker()
-      await this._duckDb.initialize()
+    if (this._duckDb) return this._duckDb
+    if (!this._duckDbPromise) {
+      this._duckDbPromise = (async () => {
+        const db = new DuckDBWorker()
+        await db.initialize()
+        await db.registerFiles()
+        this._duckDb = db
+        return db
+      })()
     }
-    return this._duckDb
+    return this._duckDbPromise
   }
 
   private async queryDuckDb(sql: string): Promise<unknown[]> {
@@ -134,14 +141,14 @@ export class UnifiedDataProvider implements DataProvider {
       return imo ? data.filter((o) => o.imo === imo) : data
     }
     const sql = imo
-      ? `SELECT imo, owner_lei FROM read_parquet('/data/ownership.json') WHERE imo = '${imo}'`
-      : `SELECT imo, owner_lei FROM read_parquet('/data/ownership.json')`
+      ? `SELECT imo, name, owner_lei FROM read_json_auto('/data/ownership.json') WHERE imo = '${imo}'`
+      : `SELECT imo, name, owner_lei FROM read_json_auto('/data/ownership.json')`
     return (await this.queryDuckDb(sql)) as OwnershipRecord[]
   }
 
   async getSarChips(): Promise<SarChipInfo[]> {
     return (await this.queryDuckDb(
-      "SELECT chip_id, lon::double, lat::double, dt, crs, chip_size::bigint, backscatter_db::double FROM read_parquet('/data/sar_chips/*.json')",
+      "SELECT chip_id, lon::double, lat::double, dt, crs, chip_size::bigint, backscatter_db::double FROM read_json_auto('/data/sar_chips/*.json')",
     )) as SarChipInfo[]
   }
 }

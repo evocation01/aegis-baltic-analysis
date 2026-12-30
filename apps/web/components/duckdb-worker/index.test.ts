@@ -16,6 +16,7 @@ const { duckdb, state } = vi.hoisted(() => {
   class FakeAsyncDuckDB {
     instantiate = vi.fn(async () => {})
     connect = vi.fn(async () => conn)
+    registerFileURL = vi.fn(async () => {})
     terminate = vi.fn(async () => {})
   }
 
@@ -27,6 +28,7 @@ const { duckdb, state } = vi.hoisted(() => {
     db: null as {
       instantiate: ReturnType<typeof vi.fn>
       connect: ReturnType<typeof vi.fn>
+      registerFileURL: ReturnType<typeof vi.fn>
       terminate: ReturnType<typeof vi.fn>
     } | null,
   }
@@ -51,6 +53,14 @@ const { duckdb, state } = vi.hoisted(() => {
       return db
     }),
     ConsoleLogger,
+    DuckDBDataProtocol: {
+      BUFFER: 0,
+      NODE_FS: 1,
+      BROWSER_FILEREADER: 2,
+      BROWSER_FSACCESS: 3,
+      HTTP: 4,
+      S3: 5,
+    },
   }
 
   state.conn = conn
@@ -64,6 +74,7 @@ vi.mock("@duckdb/duckdb-wasm", () => ({
   createWorker: duckdb.createWorker,
   AsyncDuckDB: duckdb.AsyncDuckDB,
   ConsoleLogger: duckdb.ConsoleLogger,
+  DuckDBDataProtocol: duckdb.DuckDBDataProtocol,
 }))
 
 beforeEach(() => {

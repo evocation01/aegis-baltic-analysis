@@ -11,6 +11,7 @@ const { duckdb, state } = vi.hoisted(() => {
     db: null as {
       instantiate: ReturnType<typeof vi.fn>
       connect: ReturnType<typeof vi.fn>
+      registerFileURL: ReturnType<typeof vi.fn>
       terminate: ReturnType<typeof vi.fn>
     } | null,
   }
@@ -22,6 +23,7 @@ const { duckdb, state } = vi.hoisted(() => {
   const db = {
     instantiate: vi.fn(async () => {}),
     connect: vi.fn(async () => conn),
+    registerFileURL: vi.fn(async () => {}),
     terminate: vi.fn(async () => {}),
   }
 
@@ -39,6 +41,14 @@ const { duckdb, state } = vi.hoisted(() => {
       return db
     }),
     ConsoleLogger,
+    DuckDBDataProtocol: {
+      BUFFER: 0,
+      NODE_FS: 1,
+      BROWSER_FILEREADER: 2,
+      BROWSER_FSACCESS: 3,
+      HTTP: 4,
+      S3: 5,
+    },
   }
 
   state.conn = conn
@@ -52,6 +62,7 @@ vi.mock("@duckdb/duckdb-wasm", () => ({
   createWorker: duckdb.createWorker,
   AsyncDuckDB: duckdb.AsyncDuckDB,
   ConsoleLogger: duckdb.ConsoleLogger,
+  DuckDBDataProtocol: duckdb.DuckDBDataProtocol,
 }))
 
 beforeEach(() => {
@@ -133,7 +144,7 @@ describe("UnifiedDataProvider duckdb-wasm mode", () => {
     expect(ownership).toHaveLength(1)
     expect(ownership[0].imo).toBe("9001234")
     const sql = state.conn!.query.mock.calls[0]?.[0] ?? ""
-    expect(sql).toContain("read_parquet('/data/ownership.json')")
+    expect(sql).toContain("read_json_auto('/data/ownership.json')")
     expect(sql).toContain("WHERE imo = '9001234'")
   })
 
@@ -144,7 +155,7 @@ describe("UnifiedDataProvider duckdb-wasm mode", () => {
     const ownership = await provider.getOwnership()
     expect(ownership).toHaveLength(1)
     const sql = state.conn!.query.mock.calls[0]?.[0] ?? ""
-    expect(sql).toContain("read_parquet('/data/ownership.json')")
+    expect(sql).toContain("read_json_auto('/data/ownership.json')")
     expect(sql).not.toContain("WHERE imo =")
   })
 
@@ -156,7 +167,7 @@ describe("UnifiedDataProvider duckdb-wasm mode", () => {
     expect(chips).toHaveLength(1)
     expect(chips[0].dt).toBe("VV")
     const sql = state.conn!.query.mock.calls[0]?.[0] ?? ""
-    expect(sql).toContain("read_parquet('/data/sar_chips/*.json')")
+    expect(sql).toContain("read_json_auto('/data/sar_chips/*.json')")
   })
 })
 

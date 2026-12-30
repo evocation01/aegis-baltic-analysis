@@ -71,6 +71,21 @@ export class DuckDBWorker {
     }
   }
 
+  /** Register parquet/SAR/JSON files with DuckDB from the /data/ directory. */
+  async registerFiles(): Promise<void> {
+    if (!this.db) throw new Error("DuckDB not initialized")
+    const base = `${typeof window !== "undefined" ? window.location.origin : ""}/data`
+    await this.db.registerFileURL("/data/tracks.parquet", `${base}/tracks.parquet`, duckdbModule.DuckDBDataProtocol.HTTP, false)
+    await this.db.registerFileURL("/data/cables.parquet", `${base}/cables.parquet`, duckdbModule.DuckDBDataProtocol.HTTP, false)
+    await this.db.registerFileURL("/data/alerts.parquet", `${base}/alerts.parquet`, duckdbModule.DuckDBDataProtocol.HTTP, false)
+    await this.db.registerFileURL("/data/ownership.json", `${base}/ownership.json`, duckdbModule.DuckDBDataProtocol.HTTP, false)
+    // SAR chips: register each individual JSON file so glob patterns resolve
+    const sarFilenames = ["chip_10.600_57.700.json", "chip_11.000_54.500.json", "chip_15.000_55.200.json", "chip_19.000_56.500.json", "chip_25.500_60.000.json"]
+    for (const filename of sarFilenames) {
+      await this.db.registerFileURL(`/data/sar_chips/${filename}`, `${base}/sar_chips/${filename}`, duckdbModule.DuckDBDataProtocol.HTTP, false)
+    }
+  }
+
   /** Initialize DuckDB-WASM and create an in-memory database connection. */
   async initialize(): Promise<void> {
     if (this.initialized) return
