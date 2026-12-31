@@ -79,10 +79,18 @@ export class DuckDBWorker {
     await this.db.registerFileURL("/data/cables.parquet", `${base}/cables.parquet`, duckdbModule.DuckDBDataProtocol.HTTP, false)
     await this.db.registerFileURL("/data/alerts.parquet", `${base}/alerts.parquet`, duckdbModule.DuckDBDataProtocol.HTTP, false)
     await this.db.registerFileURL("/data/ownership.json", `${base}/ownership.json`, duckdbModule.DuckDBDataProtocol.HTTP, false)
-    // SAR chips: register each individual JSON file so glob patterns resolve
-    const sarFilenames = ["chip_10.600_57.700.json", "chip_11.000_54.500.json", "chip_15.000_55.200.json", "chip_19.000_56.500.json", "chip_25.500_60.000.json"]
-    for (const filename of sarFilenames) {
-      await this.db.registerFileURL(`/data/sar_chips/${filename}`, `${base}/sar_chips/${filename}`, duckdbModule.DuckDBDataProtocol.HTTP, false)
+    // SAR chips: fetch the manifest listing chip filenames, then register each file
+    const manifestUrl = `${base}/sar_chips_manifest.json`
+    try {
+      const manifestRes = await fetch(manifestUrl)
+      if (manifestRes.ok) {
+        const filenames = (await manifestRes.json()) as string[]
+        for (const filename of filenames) {
+          await this.db.registerFileURL(`/data/sar_chips/${filename}`, `${base}/sar_chips/${filename}`, duckdbModule.DuckDBDataProtocol.HTTP, false)
+        }
+      }
+    } catch {
+      // Manifest unavailable; chip files will not be registered
     }
   }
 
