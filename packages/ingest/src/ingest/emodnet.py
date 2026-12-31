@@ -212,7 +212,7 @@ def _build_assets(gdf: gpd.GeoDataFrame, source: str) -> list[InfrastructureAsse
         geom = row.geometry
         if geom is None or geom.is_empty:
             continue
-        name = str(row.get("inspireid", row.get("name", source_path.stem)))
+        name = str(row.get("name_", row.get("inspireid", row.get("name", source_path.stem))))
         if _pd_isna(name) or name.lower() in {"nan", "none"}:
             name = f"{source_path.stem} feature"
         assets.append(
