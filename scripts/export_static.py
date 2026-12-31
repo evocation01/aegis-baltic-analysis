@@ -54,7 +54,7 @@ def _slug(value: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", value.lower()).strip("-")
 
 
-def _first_valid(series: list, default: str) -> str:
+def _first_valid(series: list, default: str | None) -> str | None:
     for value in series:
         if value is not None and str(value).strip() not in {"", "nan", "none", "NaN"}:
             return str(value).strip()
@@ -62,25 +62,34 @@ def _first_valid(series: list, default: str) -> str:
 
 
 def build_cables() -> pl.DataFrame:
-    """Read EMODnet cables from all country shapefiles, return id/name/kind/lon/lat."""
+    """Read EMODnet cables, return id/name/kind/lon/lat filtered to Baltic bounds."""
     assets = load_emodnet_features(EMODNET_DIR)
     records: list[dict] = []
     seen: set[str] = set()
+    counter = 0
     for asset in assets:
         geom = asset.geometry
         if geom is None or geom.is_empty:
             continue
-        name = _first_valid([asset.name], "EMODnet Cable")
+        centroid = geom.centroid
+        lon, lat = float(centroid.x), float(centroid.y)
+        if not (
+            BALTIC_LAT_MIN <= lat <= BALTIC_LAT_MAX and BALTIC_LON_MIN <= lon <= BALTIC_LON_MAX
+        ):
+            continue
+        name = _first_valid([asset.name], None)
+        if not name:
+            name = f"EMODnet Cable {counter}"
+            counter += 1
         if name in seen:
             continue
         seen.add(name)
-        centroid = geom.centroid
         records.append({
-            "id": _slug(name) or f"cable-{asset.source.split('/')[-1].split('.')[0]}",
+            "id": _slug(name),
             "name": name,
             "kind": asset.kind or "telecom",
-            "lon": float(centroid.x),
-            "lat": float(centroid.y),
+            "lon": lon,
+            "lat": lat,
         })
     return pl.DataFrame(records)
 
@@ -243,7 +252,7 @@ async def build_sar_chips() -> list[dict]:
     the real CDSE product where available, with fallback placeholder values.
     """
     cfg = CDSEConfig(
-        client_id="sh-1b32a6e0-a6df-4147-968d-4025bfb42ec4",
+        client_id=os.environ.get("CDSE_CLIENT_ID", ""),
         client_secret=os.environ.get("CDSE_CLIENT_SECRET", ""),
         quota_db_path=Path("cdse_quota.duckdb"),
     )
@@ -294,6 +303,7 @@ async def build_sar_chips() -> list[dict]:
             start_date=start,
             end_date=end,
             max_results=1,
+            product_type="GRD",
         )
         if not products:
             # Fallback synthetic chip preserving filename format
@@ -377,6 +387,14 @@ def main() -> None:
     for chip in sar_chips_meta:
         chip_path = sar_chips_dir / f"{chip['chip_id']}.json"
         chip_path.write_text(json.dumps(chip, indent=2), encoding="utf-8")
+
+    # Write a manifest of chip filenames so the DuckDB worker can register
+    # each chip file without a hardcoded list.
+    manifest_path = OUTPUT_DIR / "sar_chips_manifest.json"
+    manifest_path.write_text(
+        json.dumps([f"{chip['chip_id']}.json" for chip in sar_chips_meta]),
+        encoding="utf-8",
+    )
 
     logger.info("Static bundle exported")
     logger.info("tracks.parquet: %s", result.tracks_parquet)
