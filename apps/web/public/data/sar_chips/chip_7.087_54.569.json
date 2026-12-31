@@ -1,1 +1,17 @@
-{"chip_id": "chip_7.087_54.569", "lon": 7.086993310745906, "lat": 54.56926956873909, "min_lon": -48.4130066892541, "max_lon": 62.5869933107459, "min_lat": -0.9307304312609119, "max_lat": 110.06926956873909, "dt": "VV", "crs": "EPSG:4326", "chip_size": 256, "backscatter_db": 7.8}
+{
+  "chip_id": "chip_7.087_54.569",
+  "lon": 7.087,
+  "lat": 54.569,
+  "min_lon": 7.037,
+  "max_lon": 7.137,
+  "min_lat": 54.519000000000005,
+  "max_lat": 54.619,
+  "dt": "VV",
+  "crs": "EPSG:4326",
+  "chip_size": 256,
+  "backscatter_db": 7.8,
+  "sar_product_id": "2ee3755a-f5d0-44e0-bcd1-24df8fab3265",
+  "sar_product_name": "S1A_IW_GRDH_1SDV_20251029T054128_20251029T054153_061636_07B333_9A13_COG.SAFE",
+  "sar_sensing_start": "2025-10-29T05:41:28Z",
+  "source": "cdse_sentinel1"
+}
