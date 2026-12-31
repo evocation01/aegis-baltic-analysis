@@ -89,6 +89,13 @@ def _parse_odata_datetime(value: str) -> datetime:
     return datetime.fromisoformat(value)
 
 
+def _odata_dt(dt: datetime) -> str:
+    """Format a datetime for OData as ISO-8601 with a trailing Z."""
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=UTC)
+    return dt.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 def _odata_string_filter(name: str, value: str) -> str:
     """Build OData string attribute filter fragment."""
     return (
@@ -300,8 +307,8 @@ class Sentinel1GRDFetcher:
         bbox: tuple[float, float, float, float],
         start_date: datetime,
         end_date: datetime,
-        polarisation: str = "VV VH",
-        product_type: str = "GRD",
+        polarisation: str | None = None,
+        product_type: str | None = None,
         max_results: int = 100,
         alerts: dict[str, Any] | None = None,
     ) -> list[ProductMetadata]:
@@ -321,16 +328,17 @@ class Sentinel1GRDFetcher:
             f"POLYGON(({min_lon} {min_lat},{max_lon} {min_lat},"
             f"{max_lon} {max_lat},{min_lon} {max_lat},{min_lon} {min_lat}))"
         )
-        product_filter = _odata_string_filter("productType", product_type)
-        polarisation_filter = _odata_string_filter("polarisationMode", polarisation)
         filter_parts = [
             "Collection/Name eq 'SENTINEL-1'",
-            product_filter,
-            polarisation_filter,
             f"OData.CSC.Intersects(area=geography'SRID=4326;{poly}')",
-            f"ContentDate/Start ge {start_date.isoformat()}Z",
-            f"ContentDate/Start le {end_date.isoformat()}Z",
+            f"ContentDate/Start ge {_odata_dt(start_date)}",
+            f"ContentDate/Start le {_odata_dt(end_date)}",
         ]
+        if product_type:
+            filter_parts.append(_odata_string_filter("productType", product_type))
+        if polarisation:
+            # Use polarisationChannels (actual attribute name) instead of polarisationMode
+            filter_parts.append(_odata_string_filter("polarisationChannels", polarisation))
 
         if alerts:
             for alert in alerts.get("items", []):
@@ -352,8 +360,8 @@ class Sentinel1GRDFetcher:
                     ast = alert.get("start_date", None)
                     aet = alert.get("end_date", None)
                     if ast and aet:
-                        filter_parts.append(f"ContentDate/Start ge {ast.isoformat()}Z")
-                        filter_parts.append(f"ContentDate/Start le {aet.isoformat()}Z")
+                        filter_parts.append(f"ContentDate/Start ge {_odata_dt(ast)}")
+                        filter_parts.append(f"ContentDate/Start le {_odata_dt(aet)}")
 
         params = {
             "$filter": " and ".join(filter_parts),
