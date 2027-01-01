@@ -30,6 +30,9 @@ export interface OwnershipRecord {
   imo: string
   name: string
   owner_lei: string
+  mmsi?: string
+  flag?: string
+  risk?: string
 }
 
 export interface SarChipInfo {
@@ -158,8 +161,8 @@ export class UnifiedDataProvider implements DataProvider {
       return imo ? data.filter((o) => o.imo === imo) : data
     }
     const sql = imo
-      ? `SELECT imo, name, owner_lei FROM read_json_auto('/data/ownership.json') WHERE imo = '${imo}'`
-      : `SELECT imo, name, owner_lei FROM read_json_auto('/data/ownership.json')`
+      ? `SELECT imo, name, owner_lei, mmsi, flag, risk FROM read_json_auto('/data/ownership.json') WHERE imo = '${imo}' OR mmsi = '${imo}'`
+      : `SELECT imo, name, owner_lei, mmsi, flag, risk FROM read_json_auto('/data/ownership.json')`
     return (await this.queryDuckDb(sql)) as OwnershipRecord[]
   }
 

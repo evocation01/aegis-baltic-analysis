@@ -85,9 +85,16 @@ export class DuckDBWorker {
       const manifestRes = await fetch(manifestUrl)
       if (manifestRes.ok) {
         const filenames = (await manifestRes.json()) as string[]
-        for (const filename of filenames) {
-          await this.db.registerFileURL(`/data/sar_chips/${filename}`, `${base}/sar_chips/${filename}`, duckdbModule.DuckDBDataProtocol.HTTP, false)
-        }
+        await Promise.all(
+          filenames.map((filename) =>
+            this.db?.registerFileURL(
+              `/data/sar_chips/${filename}`,
+              `${base}/sar_chips/${filename}`,
+              duckdbModule.DuckDBDataProtocol.HTTP,
+              false,
+            ),
+          ),
+        )
       }
     } catch {
       // Manifest unavailable; chip files will not be registered

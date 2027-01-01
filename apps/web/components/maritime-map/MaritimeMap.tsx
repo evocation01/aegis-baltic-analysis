@@ -202,6 +202,18 @@ function MaritimeMap({ provider, onSelectVessel }: MaritimeMapProps) {
       })),
     )
     const cableLineData = lineCollection(cables)
+    const chipPointData = pointCollection(
+      filteredChips.map((c) => ({
+        lon: c.lon,
+        lat: c.lat,
+        properties: {
+          chip_id: c.chip_id,
+          lon: c.lon,
+          lat: c.lat,
+          risk: chipRisk(c.backscatter_db, thresholds),
+        },
+      })),
+    )
     const chipData = polygonCollection(
       filteredChips.map((c) => ({
         lon: c.lon,
@@ -226,6 +238,7 @@ function MaritimeMap({ provider, onSelectVessel }: MaritimeMapProps) {
         id: "sar-chips-layer",
         type: "fill",
         source: "sar-chips",
+        minzoom: 4,
         paint: {
           "fill-color": [
             "match",
@@ -246,6 +259,36 @@ function MaritimeMap({ provider, onSelectVessel }: MaritimeMapProps) {
             RISK_COLORS.medium,
             RISK_COLORS.low,
           ],
+        },
+      })
+    }
+
+    // Chip risk markers stay visible at every zoom, including the world view
+    const chipPointsSource = map.getSource("sar-chips-points") as
+      | maplibregl.GeoJSONSource
+      | undefined
+    if (chipPointsSource) {
+      chipPointsSource.setData(chipPointData)
+    } else {
+      map.addSource("sar-chips-points", { type: "geojson", data: chipPointData })
+      map.addLayer({
+        id: "sar-chips-points-layer",
+        type: "circle",
+        source: "sar-chips-points",
+        paint: {
+          "circle-radius": ["interpolate", ["linear"], ["zoom"], 1, 2.5, 4, 4.5, 8, 7],
+          "circle-color": [
+            "match",
+            ["get", "risk"],
+            "high",
+            RISK_COLORS.high,
+            "medium",
+            RISK_COLORS.medium,
+            RISK_COLORS.low,
+          ],
+          "circle-opacity": 0.85,
+          "circle-stroke-width": 1,
+          "circle-stroke-color": "#ffffff",
         },
       })
     }

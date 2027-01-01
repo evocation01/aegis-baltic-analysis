@@ -145,7 +145,7 @@ describe("UnifiedDataProvider duckdb-wasm mode", () => {
     expect(ownership[0].imo).toBe("9001234")
     const sql = state.conn!.query.mock.calls[0]?.[0] ?? ""
     expect(sql).toContain("read_json_auto('/data/ownership.json')")
-    expect(sql).toContain("WHERE imo = '9001234'")
+    expect(sql).toContain("WHERE imo = '9001234' OR mmsi = '9001234'")
   })
 
   it("getOwnership without imo returns all records", async () => {
