@@ -191,7 +191,7 @@ describe("UnifiedDataProvider api-client mode", () => {
     expect(provider.mode).toBe("api-client")
     const tracks = await provider.getTracks()
     expect(tracks).toHaveLength(1)
-    expect(fetchMock).toHaveBeenCalledWith("http://localhost:8000/vessels")
+    expect(fetchMock).toHaveBeenCalledWith("http://localhost:8000/tracks")
   })
 
   it("getAlerts uses fetch with API base URL", async () => {

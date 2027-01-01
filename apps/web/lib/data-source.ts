@@ -33,6 +33,9 @@ export interface OwnershipRecord {
   mmsi?: string
   flag?: string
   risk?: string
+  sanctioned?: boolean
+  sanctioned_by?: string
+  sanctioned_since?: string
 }
 
 export interface SarChipInfo {
@@ -125,7 +128,7 @@ export class UnifiedDataProvider implements DataProvider {
 
   async getTracks(): Promise<TrackRecord[]> {
     if (this.mode === "api-client") {
-      const result = await fetch(`${API_URL}/vessels`)
+      const result = await fetch(`${API_URL}/tracks`)
       return (await result.json()) as TrackRecord[]
     }
     return (await this.queryDuckDb(
@@ -160,13 +163,19 @@ export class UnifiedDataProvider implements DataProvider {
       const data = (await result.json()) as OwnershipRecord[]
       return imo ? data.filter((o) => o.imo === imo) : data
     }
-    const sql = imo
-      ? `SELECT imo, name, owner_lei, mmsi, flag, risk FROM read_json_auto('/data/ownership.json') WHERE imo = '${imo}' OR mmsi = '${imo}'`
+    const identifier = imo && /^[A-Za-z0-9]{1,20}$/.test(imo) ? imo : ""
+    if (imo && !identifier) return []
+    const sql = identifier
+      ? `SELECT imo, name, owner_lei, mmsi, flag, risk FROM read_json_auto('/data/ownership.json') WHERE imo = '${identifier}' OR mmsi = '${identifier}'`
       : `SELECT imo, name, owner_lei, mmsi, flag, risk FROM read_json_auto('/data/ownership.json')`
     return (await this.queryDuckDb(sql)) as OwnershipRecord[]
   }
 
   async getSarChips(): Promise<SarChipInfo[]> {
+    if (this.mode === "api-client") {
+      const result = await fetch(`${API_URL}/sar-chips`)
+      return (await result.json()) as SarChipInfo[]
+    }
     return (await this.queryDuckDb(
       "SELECT chip_id, lon::double AS lon, lat::double AS lat, dt, crs, chip_size::bigint AS chip_size, backscatter_db::double AS backscatter_db FROM read_json_auto('/data/sar_chips/*.json')",
     )) as SarChipInfo[]
