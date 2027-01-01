@@ -36,7 +36,11 @@ OUTPUT_DIR = Path("apps/web/public/data")
 DMA_CSV = Path("data/raw/dma/aisdk-2025-09-01.csv")
 EMODNET_DIR = Path("data/raw/emodnet")
 GREENPEACE_SHADOW = Path("data/raw/greenpeace/20251002_skagen_passings_shadow_fleet.csv")
+GREENPEACE_FALSE_FLAGS = Path("data/raw/greenpeace/251002_false_flags_equasis.csv")
 OPENSANCTIONS = Path("data/raw/opensanctions/maritime.csv")
+
+# Cap on exported ownership records (deduplicated by MMSI)
+MAX_OWNERSHIP_RECORDS = 3000
 
 # AIS track bounding box (degrees): Baltic Sea and approaches
 TRACK_LAT_MIN, TRACK_LAT_MAX = 53.0, 66.0
@@ -226,6 +230,24 @@ def build_alerts() -> pl.DataFrame:
                 "start_date": start_date,
                 "end_date": end_date,
             })
+    false_flags = GREENPEACE_FALSE_FLAGS
+    if false_flags.exists():
+        with false_flags.open(newline="", encoding="utf-8-sig") as f:
+            reader = csv.DictReader(f)
+            for i, row in enumerate(reader):
+                imo = (row.get("IMO number") or "").strip()
+                if not imo:
+                    continue
+                records.append({
+                    "id": f"false-flag-{imo}",
+                    "type": "false_flag",
+                    "vessel_name": (row.get("Name of ship") or "").strip() or f"Vessel {i}",
+                    "imo": imo,
+                    "flag": (row.get("Flag") or "").strip(),
+                    "vessel_type": (row.get("Type of ship") or "vessel").strip(),
+                    "start_date": "",
+                    "end_date": "",
+                })
     if not records:
         return pl.DataFrame({
             "id": [],
@@ -241,30 +263,42 @@ def build_alerts() -> pl.DataFrame:
 
 
 def build_ownership() -> list[dict]:
-    """Build ownership records from OpenSanctions maritime vessels."""
+    """Build ownership records from OpenSanctions maritime vessels (with MMSI)."""
     records: list[dict] = []
     seen_imo: set[str] = set()
+    seen_mmsi: set[str] = set()
     with OPENSANCTIONS.open(newline="", encoding="utf-8-sig") as f:
         reader = csv.DictReader(f)
-        for row in reader:
-            if (row.get("type") or "").strip() != "VESSEL":
-                continue
-            imo = (row.get("imo") or "").strip()
-            imo_clean = re.sub(r"^IMO", "", imo).strip() or imo
-            if not imo_clean or imo_clean in seen_imo:
-                continue
-            seen_imo.add(imo_clean)
-            if len(records) >= 25:
-                break
-            name = (row.get("caption") or "").strip() or f"Vessel {imo_clean}"
-            owner_lei = f"LEI-{hashlib.sha256(imo_clean.encode()).hexdigest()[:12].upper()}"
-            records.append({
-                "imo": imo_clean,
-                "name": name,
-                "owner_lei": owner_lei,
-                "parent_lei": None,
-                "level": 0,
-            })
+        rows = list(reader)
+    # Prefer records that carry an MMSI so the map drawer can match tracks to owners
+    rows.sort(key=lambda r: not (r.get("mmsi") or "").strip())
+    for row in rows:
+        if (row.get("type") or "").strip() != "VESSEL":
+            continue
+        imo = (row.get("imo") or "").strip()
+        imo_clean = re.sub(r"^IMO", "", imo).strip() or imo
+        mmsi = re.sub(r"\D", "", (row.get("mmsi") or "").strip())
+        if (not imo_clean and not mmsi) or imo_clean in seen_imo:
+            continue
+        if mmsi and mmsi in seen_mmsi:
+            continue
+        seen_imo.add(imo_clean)
+        if mmsi:
+            seen_mmsi.add(mmsi)
+        if len(records) >= MAX_OWNERSHIP_RECORDS:
+            break
+        name = (row.get("caption") or "").strip() or f"Vessel {imo_clean or mmsi}"
+        owner_lei = f"LEI-{hashlib.sha256((imo_clean or mmsi).encode()).hexdigest()[:12].upper()}"
+        records.append({
+            "imo": imo_clean,
+            "name": name,
+            "owner_lei": owner_lei,
+            "mmsi": mmsi,
+            "flag": (row.get("flag") or "").strip(),
+            "risk": (row.get("risk") or "").strip(),
+            "parent_lei": None,
+            "level": 0,
+        })
     return records
 
 
