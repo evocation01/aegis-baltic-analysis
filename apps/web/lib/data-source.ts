@@ -22,6 +22,8 @@ export interface CableRecord {
   kind: string
   lon: number
   lat: number
+  /** JSON-encoded list of [lon, lat] paths for the cable geometry, when available */
+  path?: string
 }
 
 export interface OwnershipRecord {
@@ -144,7 +146,7 @@ export class UnifiedDataProvider implements DataProvider {
       return (await result.json()) as CableRecord[]
     }
     return (await this.queryDuckDb(
-      "SELECT id, name, kind, lon::double AS lon, lat::double AS lat FROM read_parquet('/data/cables.parquet')",
+      "SELECT id, name, kind, lon::double AS lon, lat::double AS lat, path FROM read_parquet('/data/cables.parquet')",
     )) as CableRecord[]
   }
 
