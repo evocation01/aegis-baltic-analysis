@@ -10,8 +10,8 @@
   "crs": "EPSG:4326",
   "chip_size": 256,
   "backscatter_db": 8.82,
-  "sar_product_id": "",
-  "sar_product_name": "",
-  "sar_sensing_start": "",
-  "source": "fallback_synthetic"
+  "sar_product_id": "50ba5e39-54e8-4724-a8d1-f0645e8e3853",
+  "sar_product_name": "S1C_EW_GRDM_1SDV_20251029T191636_20251029T191743_004781_009707_2BE8.SAFE",
+  "sar_sensing_start": "2025-10-29T19:16:36Z",
+  "source": "cdse_sentinel1"
 }
