@@ -1,6 +1,12 @@
-"""SAR events router with synthetic dark vessel and detection data."""
+"""SAR chip metadata and SAR event endpoints."""
+
+from __future__ import annotations
+
+from typing import Any
 
 from fastapi import APIRouter, HTTPException
+
+from api.data import load_sar_chips
 
 router = APIRouter()
 
@@ -35,3 +41,9 @@ async def get_sar_event(event_id: str) -> dict[str, object]:
         if event["event_id"] == event_id:
             return event
     raise HTTPException(status_code=404, detail=f"SAR event {event_id} not found")
+
+
+@router.get("/sar-chips")
+async def list_sar_chips() -> list[dict[str, Any]]:
+    """Return SAR chip metadata from the generated bundle."""
+    return load_sar_chips()

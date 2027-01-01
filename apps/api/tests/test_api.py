@@ -73,3 +73,73 @@ def test_app_has_correct_title() -> None:
     from api.main import app
 
     assert app.title == "Aegis Baltic Analysis API"
+
+
+def _bundle_available() -> bool:
+    from api.data import data_dir
+
+    try:
+        return data_dir().is_dir()
+    except FileNotFoundError:
+        return False
+
+
+requires_bundle = pytest.mark.skipif(not _bundle_available(), reason="data bundle not generated")
+
+
+@requires_bundle
+def test_tracks_endpoint_returns_bundle_data() -> None:
+    """Tracks endpoint serves the generated AIS bundle."""
+    from api.main import app
+
+    client = TestClient(app)
+    response = client.get("/tracks")
+    assert response.status_code == 200
+    data = response.json()
+    assert len(data) > 0
+    assert {"timestamp", "lat", "lon", "mmsi"} <= set(data[0])
+
+
+@requires_bundle
+def test_cables_endpoint_returns_bundle_data() -> None:
+    """Cables endpoint serves the generated EMODnet bundle with paths."""
+    from api.main import app
+
+    client = TestClient(app)
+    response = client.get("/cables")
+    assert response.status_code == 200
+    data = response.json()
+    assert len(data) > 0
+    assert "path" in data[0]
+
+
+@requires_bundle
+def test_alerts_endpoint_returns_bundle_data() -> None:
+    """Alerts endpoint serves the generated alerts bundle."""
+    from api.main import app
+
+    client = TestClient(app)
+    response = client.get("/alerts")
+    assert response.status_code == 200
+    assert len(response.json()) > 0
+
+
+@requires_bundle
+def test_sar_chips_endpoint_returns_chips() -> None:
+    """SAR chip endpoint serves chip metadata."""
+    from api.main import app
+
+    client = TestClient(app)
+    response = client.get("/sar-chips")
+    assert response.status_code == 200
+    assert len(response.json()) > 0
+
+
+@requires_bundle
+def test_ownership_identifier_validation() -> None:
+    """Ownership endpoint rejects non-alphanumeric identifiers."""
+    from api.main import app
+
+    client = TestClient(app)
+    response = client.get("/ownership/abc!def")
+    assert response.status_code == 400

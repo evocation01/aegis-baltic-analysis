@@ -1,34 +1,21 @@
-"""Alert router with synthetic data for development and schema validation."""
+"""Alerts router serving the generated alerts bundle."""
+
+from __future__ import annotations
+
+from typing import Any
 
 from fastapi import APIRouter
 
-router = APIRouter()
+from api.data import query_parquet
 
-SYN_ALERTS = [
-    {
-        "id": "alert-001",
-        "type": "cable_proximity",
-        "bbox": [-180.0, -90.0, 180.0, 90.0],
-        "start_date": "2025-01-01T00:00:00Z",
-        "end_date": "2025-12-31T23:59:59Z",
-    },
-    {
-        "id": "alert-002",
-        "type": "nfa_anomaly",
-        "cell_id": "h3-jx942",
-        "start_date": "2025-03-15T00:00:00Z",
-        "end_date": "2025-03-16T00:00:00Z",
-    },
-    {
-        "id": "alert-003",
-        "type": "scheduled_sweep",
-        "start_date": "2025-06-01T06:00:00Z",
-        "end_date": "2025-06-01T18:00:00Z",
-    },
-]
+router = APIRouter()
 
 
 @router.get("/alerts")
-async def list_alerts() -> list[dict[str, object]]:
-    """Return synthetic alert records for development and schema validation."""
-    return SYN_ALERTS
+async def list_alerts() -> list[dict[str, Any]]:
+    """Return alerts from the generated bundle."""
+    return query_parquet(
+        "alerts",
+        """SELECT id, type, vessel_name, imo, flag, vessel_type,
+        start_date::varchar AS start_date, end_date::varchar AS end_date FROM {source}""",
+    )
