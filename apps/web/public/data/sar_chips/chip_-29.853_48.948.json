@@ -1,0 +1,17 @@
+{
+  "chip_id": "chip_-29.853_48.948",
+  "lon": -29.853,
+  "lat": 48.948,
+  "min_lon": -29.903000000000002,
+  "max_lon": -29.803,
+  "min_lat": 48.898,
+  "max_lat": 48.998,
+  "dt": "VV",
+  "crs": "EPSG:4326",
+  "chip_size": 256,
+  "backscatter_db": 12.73,
+  "sar_product_id": "",
+  "sar_product_name": "",
+  "sar_sensing_start": "",
+  "source": "fallback_synthetic"
+}

@@ -1,0 +1,17 @@
+{
+  "chip_id": "chip_18.900_36.155",
+  "lon": 18.9,
+  "lat": 36.155,
+  "min_lon": 18.849999999999998,
+  "max_lon": 18.95,
+  "min_lat": 36.105000000000004,
+  "max_lat": 36.205,
+  "dt": "VV",
+  "crs": "EPSG:4326",
+  "chip_size": 256,
+  "backscatter_db": 7.15,
+  "sar_product_id": "9469cbfc-c515-4e80-97f3-81c350fac5c4",
+  "sar_product_name": "S1C_IW_GRDH_1SDV_20251030T163835_20251030T163900_004794_009781_5ECC.SAFE",
+  "sar_sensing_start": "2025-10-30T16:38:35Z",
+  "source": "cdse_sentinel1"
+}
