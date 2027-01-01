@@ -22,7 +22,9 @@ import logging
 import math
 import os
 import re
+import urllib.request
 from datetime import UTC, datetime, timedelta
+from functools import lru_cache
 from pathlib import Path
 
 import duckdb
@@ -41,6 +43,10 @@ OPENSANCTIONS = Path("data/raw/opensanctions/maritime.csv")
 
 # Cap on exported ownership records (deduplicated by MMSI)
 MAX_OWNERSHIP_RECORDS = 3000
+
+# Free keyless sanctions aggregation (CC BY 4.0)
+SANCTIONED_VESSELS_API = "https://sanctionedvessels.org/api/v1/vessels?per_page=200&page={page}"
+SANCTIONED_VESSELS_MAX_PAGES = 20
 
 # AIS track bounding box (degrees): Baltic Sea and approaches
 TRACK_LAT_MIN, TRACK_LAT_MAX = 53.0, 66.0
@@ -248,6 +254,17 @@ def build_alerts() -> pl.DataFrame:
                     "start_date": "",
                     "end_date": "",
                 })
+    for imo, row in fetch_sanctioned_vessels().items():
+        records.append({
+            "id": f"sanctioned-{imo}",
+            "type": "sanctioned",
+            "vessel_name": row["name"] or f"Vessel {imo}",
+            "imo": imo,
+            "flag": row["flag"],
+            "vessel_type": "vessel",
+            "start_date": row["first_listed_at"],
+            "end_date": "",
+        })
     if not records:
         return pl.DataFrame({
             "id": [],
@@ -260,6 +277,50 @@ def build_alerts() -> pl.DataFrame:
             "end_date": [],
         })
     return pl.DataFrame(records)
+
+
+@lru_cache(maxsize=1)
+def fetch_sanctioned_vessels() -> dict[str, dict[str, str]]:
+    """Fetch the free sanctionedvessels.org list, keyed by IMO.
+
+    Returns an empty mapping when the API is unreachable so the export still
+    runs offline.
+    """
+    result: dict[str, dict[str, str]] = {}
+    for page in range(1, SANCTIONED_VESSELS_MAX_PAGES + 1):
+        url = SANCTIONED_VESSELS_API.format(page=page)
+        try:
+            request = urllib.request.Request(  # noqa: S310
+                url, headers={"User-Agent": "aegis-baltic-analysis/0.1"}
+            )
+            with urllib.request.urlopen(request, timeout=20) as response:  # noqa: S310
+                payload = json.loads(response.read().decode("utf-8"))
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("sanctionedvessels.org page %s failed: %s", page, exc)
+            break
+        for row in payload.get("results", []):
+            imo = str(row.get("imo") or "").strip()
+            if not imo:
+                continue
+            result[imo] = {
+                "name": str(row.get("name") or ""),
+                "flag": str(row.get("flag") or ""),
+                "listed_by": ",".join(row.get("listed_by") or []),
+                "first_listed_at": str(row.get("first_listed_at") or ""),
+            }
+        if not payload.get("next"):
+            break
+    return result
+
+
+def annotate_sanctions(records: list[dict]) -> None:
+    """Tag ownership records that appear on the sanctioned-vessels list."""
+    sanctioned = fetch_sanctioned_vessels()
+    for record in records:
+        match = sanctioned.get(str(record.get("imo") or ""))
+        record["sanctioned"] = match is not None
+        record["sanctioned_by"] = match["listed_by"] if match else ""
+        record["sanctioned_since"] = match["first_listed_at"] if match else ""
 
 
 def build_ownership() -> list[dict]:
@@ -299,6 +360,7 @@ def build_ownership() -> list[dict]:
             "parent_lei": None,
             "level": 0,
         })
+    annotate_sanctions(records)
     return records
 
 
